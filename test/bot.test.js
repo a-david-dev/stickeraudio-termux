@@ -7,7 +7,7 @@ function message(id, content, timestamp = 103) {
   return { key: { remoteJid: '123@g.us', id, fromMe: true }, message: content, messageTimestamp: timestamp }
 }
 
-function fixture(sendSticker) {
+function fixture(sendSticker, download = async () => null) {
   const actions = []
   const reactionKeys = []
   const socket = {
@@ -22,7 +22,7 @@ function fixture(sendSticker) {
   }
   const handle = createMessageHandler({
     startedAt: 100,
-    download: async () => null,
+    download,
     convert: async () => null,
     sendSticker: sendSticker ?? (async () => { actions.push('sticker'); return true }),
   })
@@ -66,4 +66,42 @@ test('a missing sticker acknowledgement does not show a success reaction', async
   const { actions, handle, socket } = fixture(async () => false)
   await handle(socket, { type: 'notify', messages: [message('no-ack', { videoMessage: { ...video, caption: '/st' } })] })
   assert.deepEqual(actions, ['⏳', '⚠️'])
+})
+
+test('a rejected download refreshes the quoted video once and uses the new link', async () => {
+  const downloads = []
+  const original = { ...video, url: 'https://example.test/old' }
+  const refreshed = { ...video, url: 'https://example.test/new' }
+  const { actions, handle, socket } = fixture(undefined, async (media) => {
+    downloads.push(media.url)
+    if (media.url === original.url) {
+      throw Object.assign(new Error('Failed to fetch stream from https://example.test/old'), { output: { statusCode: 404 } })
+    }
+    return null
+  })
+  socket.user = { id: '999:4@s.whatsapp.net', lid: '777:4@lid' }
+  socket.updateMediaMessage = async ({ key, message: body }) => {
+    assert.deepEqual(key, { id: 'original', remoteJid: '123@g.us', participant: '777@lid', fromMe: true })
+    assert.deepEqual(body.videoMessage, original)
+    return { key, message: { videoMessage: refreshed } }
+  }
+  await handle(socket, { type: 'notify', messages: [message('refresh', {
+    extendedTextMessage: { text: '/st', contextInfo: {
+      stanzaId: 'original', participant: '777@lid', quotedMessage: { videoMessage: original },
+    } },
+  })] })
+  assert.deepEqual(downloads, [original.url, refreshed.url])
+  assert.deepEqual(actions, ['⏳', 'sticker', '✅'])
+})
+
+test('a video that remains unavailable asks for a resend without exposing the download link', async () => {
+  let downloads = 0
+  const { actions, handle, socket } = fixture(undefined, async () => {
+    downloads++
+    throw Object.assign(new Error('Failed to fetch stream from https://example.test/private'), { output: { statusCode: 403 } })
+  })
+  socket.updateMediaMessage = async (msg) => msg
+  await handle(socket, { type: 'notify', messages: [message('still-unavailable', { videoMessage: { ...video, caption: '/st' } })] })
+  assert.equal(downloads, 2)
+  assert.deepEqual(actions, ['⏳', '❌', 'No pude descargar el video desde WhatsApp. Vuelve a enviarlo y responde con /st.'])
 })

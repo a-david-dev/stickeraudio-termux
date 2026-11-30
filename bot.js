@@ -1,6 +1,6 @@
 import { downloadContentFromMessage } from '@whiskeysockets/baileys'
 import { convertVideo, getCommand } from './sticker.js'
-import { sendSoundSticker, sendWithAck } from './whatsapp.js'
+import { downloadStickerVideo, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
 const HELP = 'Responde a un video con audio con /st o pon /st como pie del video.'
 const MENU = '🎬 *StickerAudio*\n\n*/st* — Responde a un video con audio o escribe /st como pie del video. Uso los primeros 10 segundos.\n\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
@@ -49,7 +49,7 @@ export function createMessageHandler({
     try {
       await react('⏳')
       console.log('[st] Descargando el video y convirtiendo hasta 10 segundos.')
-      const input = await download(request.video, 'video', { options: { timeout: 30_000 } })
+      const input = await downloadStickerVideo(socket, request, message.key, download)
       const media = await convert(input)
       const confirmed = await sendSticker(socket, chat, media, request.video.seconds, message)
       logAck('st', confirmed)

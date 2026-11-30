@@ -1,5 +1,53 @@
-import { generateMessageIDV2, prepareWAMessageMedia, proto } from '@whiskeysockets/baileys'
+import { areJidsSameUser, generateMessageIDV2, prepareWAMessageMedia, proto } from '@whiskeysockets/baileys'
 import { STICKER_SIZE } from './sticker.js'
+
+const refreshes = new WeakSet()
+const statusOf = (error) => error.output?.statusCode ?? error.status
+
+async function refreshVideo(socket, message) {
+  if (refreshes.has(socket)) throw new Error('Ya hay una renovación de enlace pendiente.')
+  refreshes.add(socket)
+  let timer
+  try {
+    const refresh = Promise.resolve().then(() => socket.updateMediaMessage(message))
+      .finally(() => refreshes.delete(socket))
+    const timeout = new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error('El enlace no se renovó a tiempo.')), 15_000)
+    })
+    return await Promise.race([refresh, timeout])
+  } finally {
+    clearTimeout(timer)
+  }
+}
+
+export async function downloadStickerVideo(socket, request, key, download) {
+  const fetchVideo = (video) => download(video, 'video', { options: { timeout: 30_000 } })
+  try {
+    return await fetchVideo(request.video)
+  } catch (error) {
+    const status = statusOf(error)
+    console.error(`[st] Descarga de WhatsApp falló${status ? ` (HTTP ${status})` : ''}.`)
+    const quoted = request.quotedKey
+    const canRefresh = !quoted || (quoted.id && (!quoted.remoteJid || quoted.remoteJid === key.remoteJid))
+    if ([403, 404, 410].includes(status) && canRefresh) {
+      const sourceKey = quoted ? {
+        id: quoted.id,
+        remoteJid: key.remoteJid,
+        participant: quoted.participant,
+        fromMe: [socket.user?.id, socket.user?.lid].some((id) => id && quoted.participant && areJidsSameUser(id, quoted.participant)),
+      } : key
+      try {
+        console.log('[st] Solicitando un nuevo enlace del video a WhatsApp.')
+        const updated = await refreshVideo(socket, { key: sourceKey, message: { videoMessage: { ...request.video } } })
+        return await fetchVideo(updated.message.videoMessage)
+      } catch (retryError) {
+        const retryStatus = statusOf(retryError)
+        console.error(`[st] No se pudo recuperar el video${retryStatus ? ` (código ${retryStatus})` : ''}.`)
+      }
+    }
+    throw new Error('No pude descargar el video desde WhatsApp. Vuelve a enviarlo y responde con /st.')
+  }
+}
 
 export async function sendWithAck(socket, send) {
   const id = generateMessageIDV2(socket.user?.id)

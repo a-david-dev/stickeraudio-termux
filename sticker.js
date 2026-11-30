@@ -26,9 +26,15 @@ export function getCommand(content) {
   if (!command) return
   if (command === 'menu') return { command }
 
-  const quoted = unwrapMessage(message.extendedTextMessage?.contextInfo?.quotedMessage)
+  const context = message.extendedTextMessage?.contextInfo
+  const quoted = unwrapMessage(context?.quotedMessage)
   const video = message.videoMessage ?? quoted?.videoMessage
-  return { command, video: video?.viewOnce || video?.gifPlayback ? undefined : video }
+  if (!video || video.viewOnce || video.gifPlayback) return { command }
+  return { command, video, quotedKey: message.videoMessage ? undefined : {
+    id: context.stanzaId,
+    participant: context.participant,
+    remoteJid: context.remoteJid,
+  } }
 }
 
 async function* limitVideo(source) {
