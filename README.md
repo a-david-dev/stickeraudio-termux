@@ -20,7 +20,7 @@ Como el repositorio es privado, clónalo con una cuenta de GitHub que tenga acce
 
 1. Escribe tu número con código de país cuando Termux lo pida.
 2. En WhatsApp, abre **Dispositivos vinculados → Vincular un dispositivo → Vincular con número de teléfono** e introduce el código que aparece.
-3. Responde a un video con audio con **`/st`** o escribe **`/st`** en su pie. Se aceptan videos MP4 normales de hasta 64 MB.
+3. Responde a un video con audio con **`/st`** o escribe **`/st`** en su pie. Se aceptan videos MP4 normales de hasta 64 MB. El bot recorta el centro de la imagen para llenar el cuadrado del sticker.
 
 Envía **`/menu`** para ver la ayuda. El bot reacciona con ⏳ mientras convierte el video, ✅ si WhatsApp acepta el sticker, ⚠️ si no llega la confirmación o ❌ si ocurre un error. También acepta `.st` y `.menu`.
 

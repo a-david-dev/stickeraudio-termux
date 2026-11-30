@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { mkdtemp, rm } from 'node:fs/promises'
+import { mkdtemp, rm, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -48,5 +48,37 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
     assert.ok(granule >= 480000n && granule < 481000n)
   } finally {
     await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('portrait and landscape videos fill the sticker canvas without black corners', async (t) => {
+  try { await exec('ffmpeg', ['-version']) } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('FFmpeg is not installed')
+    throw error
+  }
+  const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-frame-'))
+  try {
+    const input = join(directory, 'video.mp4')
+    const frame = join(directory, 'frame.webp')
+    for (const dimensions of ['90x160', '160x90']) {
+      await exec('ffmpeg', ['-v', 'error', '-y', '-f', 'lavfi', '-i', `color=red:size=${dimensions}:rate=15`,
+        '-f', 'lavfi', '-i', 'sine=frequency=660', '-t', '1', '-c:v', 'mpeg4', '-c:a', 'aac', input])
+      const { webp } = await convertVideo(createReadStream(input))
+      const offset = webp.indexOf('ANMF', 12, 'ascii')
+      if (offset < 0) {
+        await writeFile(frame, webp)
+      } else {
+        const size = webp.readUInt32LE(offset + 4)
+        const payload = webp.subarray(offset + 24, offset + 8 + size)
+        const header = Buffer.from('RIFF0000WEBP')
+        header.writeUInt32LE(payload.length + 4, 4)
+        await writeFile(frame, Buffer.concat([header, payload]))
+      }
+      const { stdout: pixel } = await exec('ffmpeg', ['-v', 'error', '-i', frame,
+        '-vf', 'format=rgb24,crop=1:1:4:4', '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer' })
+      assert.ok(pixel[0] > 180 && pixel[1] < 50 && pixel[2] < 50, `Corner of ${dimensions}: ${[...pixel]}`)
+    }
+  } finally {
+    await rm(directory, { recursive: true, force: true })
   }
 })

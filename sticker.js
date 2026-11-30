@@ -59,7 +59,13 @@ export async function convertVideo(source) {
     }
 
     for (const [fps, quality, resolution] of [[12, 65, 320], [10, 50, 256], [8, 36, 192], [5, 25, 128]]) {
-      const filter = `fps=${fps},scale=${resolution}:${resolution}:force_original_aspect_ratio=decrease,pad=${WEBP_SIZE}:${WEBP_SIZE}:(ow-iw)/2:(oh-ih)/2`
+      const filter = [
+        `fps=${fps}`,
+        `scale=${resolution}:${resolution}:force_original_aspect_ratio=increase`,
+        `crop=${resolution}:${resolution}`,
+        `scale=${WEBP_SIZE}:${WEBP_SIZE}`,
+        'setsar=1',
+      ].join(',')
       await exec('ffmpeg', [...common, '-map', '0:v:0', '-an', '-vf', filter,
         '-c:v', 'libwebp_anim', '-quality', String(quality), '-loop', '0', sticker], options)
       if ((await stat(sticker)).size <= MAX_WEBP_BYTES) {
