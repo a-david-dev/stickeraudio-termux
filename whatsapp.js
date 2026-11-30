@@ -1,4 +1,5 @@
 import { generateMessageIDV2, prepareWAMessageMedia, proto } from '@whiskeysockets/baileys'
+import { STICKER_SIZE } from './sticker.js'
 
 export async function sendWithAck(socket, send) {
   const id = generateMessageIDV2(socket.user?.id)
@@ -63,8 +64,8 @@ export async function sendSoundSticker(socket, chat, media, seconds, quoted) {
     seconds: duration,
   }, options)
   stickerMessage.isAnimated = true
-  stickerMessage.width = 320
-  stickerMessage.height = 320
+  stickerMessage.width = STICKER_SIZE
+  stickerMessage.height = STICKER_SIZE
   stickerMessage.contextInfo = {
     stanzaId: quoted.key.id,
     participant: quoted.key.participant || quoted.key.remoteJid,

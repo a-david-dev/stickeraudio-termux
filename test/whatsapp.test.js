@@ -4,7 +4,7 @@ import { proto } from '@whiskeysockets/baileys'
 import { encodeSoundSticker, enableSoundStickerEncoding } from '../whatsapp.js'
 
 test('the encoded sticker includes its audio for both the chat and the linked devices', () => {
-  const sticker = { width: 320, height: 320, isAnimated: true }
+  const sticker = { width: 512, height: 512, isAnimated: true }
   const audio = { mimetype: 'audio/ogg; codecs=opus', seconds: 10 }
   const bytes = encodeSoundSticker(sticker, audio)
   const encodedAudio = proto.Message.AudioMessage.encode(audio).finish()

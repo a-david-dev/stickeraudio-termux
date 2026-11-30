@@ -10,7 +10,7 @@ const exec = promisify(execFile)
 const MAX_SECONDS = 10
 const MAX_VIDEO_BYTES = 64 * 1024 * 1024
 const MAX_WEBP_BYTES = 500 * 1024
-const WEBP_SIZE = 320
+export const STICKER_SIZE = 512
 
 function unwrapMessage(content) {
   while (content?.ephemeralMessage?.message || content?.deviceSentMessage?.message) {
@@ -58,12 +58,13 @@ export async function convertVideo(source) {
       throw error
     }
 
-    for (const [fps, quality, resolution] of [[12, 65, 320], [10, 50, 256], [8, 36, 192], [5, 25, 128]]) {
+    const profiles = [[12, 72, STICKER_SIZE], [12, 60, 416], [10, 52, 320], [8, 38, 224], [5, 25, 128]]
+    for (const [fps, quality, resolution] of profiles) {
       const filter = [
         `fps=${fps}`,
         `scale=${resolution}:${resolution}:force_original_aspect_ratio=increase`,
         `crop=${resolution}:${resolution}`,
-        `scale=${WEBP_SIZE}:${WEBP_SIZE}`,
+        `scale=${STICKER_SIZE}:${STICKER_SIZE}`,
         'setsar=1',
       ].join(',')
       await exec('ffmpeg', [...common, '-map', '0:v:0', '-an', '-vf', filter,

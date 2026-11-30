@@ -34,13 +34,19 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
     assert.equal(webp.toString('ascii', 8, 12), 'WEBP')
     assert.ok(webp.length <= 500 * 1024)
     let durationMs = 0
+    let canvas
     for (let offset = 12; offset + 8 <= webp.length;) {
       const length = webp.readUInt32LE(offset + 4)
-      if (webp.toString('ascii', offset, offset + 4) === 'ANMF') {
+      const chunk = webp.toString('ascii', offset, offset + 4)
+      if (chunk === 'VP8X') {
+        canvas = [webp.readUIntLE(offset + 12, 3) + 1, webp.readUIntLE(offset + 15, 3) + 1]
+      }
+      if (chunk === 'ANMF') {
         durationMs += webp.readUIntLE(offset + 20, 3)
       }
       offset += 8 + length + (length % 2)
     }
+    assert.deepEqual(canvas, [512, 512])
     assert.ok(durationMs >= 9900 && durationMs <= 10100, `WebP duration: ${durationMs} ms`)
     assert.equal(ogg.toString('ascii', 0, 4), 'OggS')
     assert.ok(ogg.includes(Buffer.from('OpusHead')))
