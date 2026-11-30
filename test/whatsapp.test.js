@@ -21,3 +21,20 @@ test('the encoded sticker includes its audio for both the chat and the linked de
   assert.ok(wrapped.includes(bytes))
   assert.equal(proto.Message.decode(proto.Message.encode({ conversation: 'hola' }).finish()).conversation, 'hola')
 })
+
+test('a send waits for the server acknowledgement and rejects the server error code', async () => {
+  const { sendWithAck } = await import('../whatsapp.js')
+  let waitedFor
+  const socket = {
+    async waitForMessage(id) {
+      waitedFor = id
+      return { tag: 'ack', attrs: { class: 'message', id } }
+    },
+  }
+  assert.equal(await sendWithAck(socket, (id) => assert.equal(id, waitedFor)), true)
+
+  socket.waitForMessage = async (id) => ({ tag: 'ack', attrs: { class: 'message', id, error: '479' } })
+  await assert.rejects(sendWithAck(socket, () => {}), /rechazó.*479/)
+  socket.waitForMessage = async () => undefined
+  assert.equal(await sendWithAck(socket, () => {}), false)
+})

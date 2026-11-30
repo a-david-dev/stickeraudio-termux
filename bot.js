@@ -1,9 +1,13 @@
 import { downloadContentFromMessage } from '@whiskeysockets/baileys'
 import { convertVideo, getCommand } from './sticker.js'
-import { sendSoundSticker } from './whatsapp.js'
+import { sendSoundSticker, sendWithAck } from './whatsapp.js'
 
 const HELP = 'Responde a un video con audio con /st o pon /st como pie del video.'
-const MENU = '🎬 *StickerAudio*\n\n*/st* — Responde a un video con audio o escribe /st como pie del video. Uso los primeros 10 segundos.\n\n⏳ Convirtiendo · ✅ Enviado · ❌ Error'
+const MENU = '🎬 *StickerAudio*\n\n*/st* — Responde a un video con audio o escribe /st como pie del video. Uso los primeros 10 segundos.\n\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
+
+function logAck(command, confirmed) {
+  console.log(`[WhatsApp] /${command}: ${confirmed ? 'servidor aceptó la respuesta.' : 'sin confirmación del servidor.'}`)
+}
 
 export function createMessageHandler({
   startedAt = Math.floor(Date.now() / 1000),
@@ -30,7 +34,11 @@ export function createMessageHandler({
     const where = chat.endsWith('@g.us') ? 'grupo' : 'chat'
     console.log(`[comando] /${request.command} · ${where} · ${type}`)
     const reply = (text) => socket.sendMessage(chat, { text }, { quoted: message })
-    if (request.command === 'menu') return reply(MENU)
+    if (request.command === 'menu') {
+      const confirmed = await sendWithAck(socket, (messageId) => socket.sendMessage(chat, { text: MENU }, { messageId }))
+      logAck('menu', confirmed)
+      return
+    }
     if (!request.video) return reply(HELP)
     if (processing) return reply('Estoy convirtiendo otro video. Intenta de nuevo en un momento.')
 
@@ -43,9 +51,9 @@ export function createMessageHandler({
       console.log('[st] Descargando el video y convirtiendo hasta 10 segundos.')
       const input = await download(request.video, 'video', { options: { timeout: 30_000 } })
       const media = await convert(input)
-      await sendSticker(socket, chat, media, request.video.seconds, message)
-      console.log('[st] Sticker enviado.')
-      await react('✅')
+      const confirmed = await sendSticker(socket, chat, media, request.video.seconds, message)
+      logAck('st', confirmed)
+      await react(confirmed ? '✅' : '⚠️')
     } catch (error) {
       console.error('[st] No se pudo crear o enviar el sticker:', error.message)
       await react('❌')

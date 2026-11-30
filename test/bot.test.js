@@ -11,6 +11,7 @@ function fixture(sendSticker) {
   const actions = []
   const reactionKeys = []
   const socket = {
+    async waitForMessage(id) { return { tag: 'ack', attrs: { class: 'message', id } } },
     async sendMessage(_chat, payload) {
       if (payload.react) {
         actions.push(payload.react.text)
@@ -23,7 +24,7 @@ function fixture(sendSticker) {
     startedAt: 100,
     download: async () => null,
     convert: async () => null,
-    sendSticker: sendSticker ?? (async () => { actions.push('sticker') }),
+    sendSticker: sendSticker ?? (async () => { actions.push('sticker'); return true }),
   })
   return { actions, reactionKeys, socket, handle }
 }
@@ -59,4 +60,10 @@ test('a failed send replaces the waiting reaction with an error', async () => {
   const { actions, handle, socket } = fixture(async () => { throw new Error('No se pudo enviar') })
   await handle(socket, { type: 'notify', messages: [message('fail', { videoMessage: { ...video, caption: '/st' } })] })
   assert.deepEqual(actions, ['⏳', '❌', 'No se pudo enviar'])
+})
+
+test('a missing sticker acknowledgement does not show a success reaction', async () => {
+  const { actions, handle, socket } = fixture(async () => false)
+  await handle(socket, { type: 'notify', messages: [message('no-ack', { videoMessage: { ...video, caption: '/st' } })] })
+  assert.deepEqual(actions, ['⏳', '⚠️'])
 })

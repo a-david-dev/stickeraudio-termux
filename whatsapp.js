@@ -1,5 +1,16 @@
 import { generateMessageIDV2, prepareWAMessageMedia, proto } from '@whiskeysockets/baileys'
 
+export async function sendWithAck(socket, send) {
+  const id = generateMessageIDV2(socket.user?.id)
+  const [ack] = await Promise.all([
+    socket.waitForMessage(id, 15_000),
+    send(id),
+  ])
+  if (ack?.tag !== 'ack' || ack.attrs?.class !== 'message' || ack.attrs.id !== id) return false
+  if (ack.attrs.error) throw new Error(`WhatsApp rechazó el mensaje (código ${ack.attrs.error}).`)
+  return true
+}
+
 // Basado en el formato de sticker con sonido de NaufraBot Base.
 function varint(value) {
   const bytes = []
@@ -62,7 +73,7 @@ export async function sendSoundSticker(socket, chat, media, seconds, quoted) {
   audioMessage.seconds = duration
 
   const soundStickerBytes = encodeSoundSticker(stickerMessage, audioMessage)
-  await socket.relayMessage(chat, { soundStickerBytes, audioStickerMessage: {} }, {
-    messageId: generateMessageIDV2(socket.user?.id),
-  })
+  return sendWithAck(socket, (messageId) => socket.relayMessage(
+    chat, { soundStickerBytes, audioStickerMessage: {} }, { messageId }
+  ))
 }
