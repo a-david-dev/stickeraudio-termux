@@ -22,7 +22,7 @@ npm start
 
 Envía **`/menu`** para ver la ayuda. El bot reacciona con ⏳ mientras convierte el video, ✅ si WhatsApp acepta el sticker, ⚠️ si no llega la confirmación o ❌ si ocurre un error. También acepta `.st` y `.menu`.
 
-Para convertir un video público de Facebook o Instagram, instala `pkg install python-yt-dlp` y usa **`/stl <enlace>`**. También puedes responder al mensaje que contiene el enlace con **`/stl`**. Si un enlace corto no abre, pega el enlace directo al video o reel. El bot descarga los primeros 10 segundos en Termux y usa enlaces que se pueden abrir sin iniciar sesión.
+Para convertir un video público de Facebook, Instagram o TikTok, instala `pkg install python-yt-dlp` y usa **`/stl <enlace>`**. También puedes responder al mensaje que contiene el enlace con **`/stl`**. Si un enlace corto no abre, pega el enlace directo al video o reel. El bot descarga los primeros 10 segundos en Termux y usa enlaces que se pueden abrir sin iniciar sesión.
 
 Funciona mientras Termux está abierto y tiene internet. Guarda la carpeta `session/` en privado. Si WhatsApp cierra la sesión, puedes mover esa carpeta y volver a vincular el bot.
 

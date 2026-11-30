@@ -7,7 +7,14 @@ import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
 const facebookHosts = new Set(['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com'])
-const LINK_HELP = 'Envía un enlace público a un video o reel de Facebook o Instagram con /stl.'
+const facebookRedirectHosts = new Set([...facebookHosts, 'fb.watch'])
+const tiktokHosts = new Set(['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'])
+const extractors = {
+  'www.facebook.com': 'facebook,facebook:reel',
+  'www.instagram.com': 'instagram',
+  'www.tiktok.com': 'tiktok',
+}
+const LINK_HELP = 'Envía un enlace público a un video de Facebook, Instagram o TikTok con /stl.'
 const DOWNLOAD_ERROR = 'No pude descargar ese video público. Prueba con el enlace directo al video o al reel.'
 
 export function parseVideoLink(link) {
@@ -17,6 +24,16 @@ export function parseVideoLink(link) {
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return
 
   const path = url.pathname.replace(/\/$/, '')
+  if (tiktokHosts.has(url.hostname)) {
+    const shortHost = url.hostname === 'vm.tiktok.com' || url.hostname === 'vt.tiktok.com'
+    if ((shortHost ? /^\/[\w-]+$/ : /^\/t\/[\w-]+$/).test(path)) {
+      return { short: `${url.origin}${path}/` }
+    }
+    if (!shortHost && /^\/@[\w.-]+\/video\/\d+$/.test(path)) {
+      return { url: `https://www.tiktok.com${path}` }
+    }
+    return
+  }
   if (url.hostname === 'instagram.com' || url.hostname === 'www.instagram.com') {
     const post = path.match(/^(?:\/[\w.]+)?\/(p|reels?|tv)\/([\w-]+)$/)
     if (post && post[2] !== 'audio') {
@@ -43,6 +60,8 @@ export function parseVideoLink(link) {
 export async function resolveVideoLink(link, request = fetch) {
   let parsed = parseVideoLink(link)
   if (!parsed) throw new Error(LINK_HELP)
+  const redirectHosts = parsed.short && tiktokHosts.has(new URL(parsed.short).hostname)
+    ? tiktokHosts : facebookRedirectHosts
 
   for (let redirects = 0; parsed.short && redirects < 4; redirects++) {
     const response = await request(parsed.short, { redirect: 'manual', signal: AbortSignal.timeout(10_000) })
@@ -50,7 +69,7 @@ export async function resolveVideoLink(link, request = fetch) {
     const location = response.headers.get('location')
     if (response.status < 300 || response.status >= 400 || !location) break
     const redirect = new URL(location, parsed.short)
-    if (!facebookHosts.has(redirect.hostname) && redirect.hostname !== 'fb.watch') break
+    if (!redirectHosts.has(redirect.hostname)) break
     parsed = parseVideoLink(redirect.href)
     if (!parsed) break
   }
@@ -73,7 +92,7 @@ export async function withVideoLink(link, consume) {
     try {
       const { stdout } = await exec('yt-dlp', [
         '--ignore-config', '--no-plugin-dirs', '--no-playlist', '--playlist-items', '1',
-        '--use-extractors', new URL(url).hostname === 'www.instagram.com' ? 'instagram' : 'facebook,facebook:reel',
+        '--use-extractors', extractors[new URL(url).hostname],
         '--socket-timeout', '15', '--retries', '1', '--max-filesize', '64M',
         '--download-sections', '*0-10',
         '--format', 'b[ext=mp4][height<=720]/bv[ext=mp4][height<=720]+ba[ext=m4a]/b[ext=mp4]',

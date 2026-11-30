@@ -4,8 +4,8 @@ import { convertVideo, getCommand } from './sticker.js'
 import { downloadStickerVideo, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
 const HELP = 'Responde a un video con audio con /st o pon /st como pie del video.'
-const LINK_HELP = 'Escribe /stl seguido de un enlace público de Facebook o Instagram, o responde a ese enlace con /stl.'
-const MENU = '🎬 *StickerAudio*\n\n*/st* — Responde a un video con audio o escribe /st como pie del video. Uso los primeros 10 segundos.\n*/stl <enlace>* — Convierte un video público de Facebook o Instagram.\n\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
+const LINK_HELP = 'Escribe /stl seguido de un enlace público de Facebook, Instagram o TikTok, o responde a ese enlace con /stl.'
+const MENU = '🎬 *StickerAudio*\n\n*/st* — Responde a un video con audio o escribe /st como pie del video. Uso los primeros 10 segundos.\n*/stl <enlace>* — Convierte un video público de Facebook, Instagram o TikTok.\n\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
 
 function logAck(command, confirmed) {
   console.log(`[WhatsApp] /${command}: ${confirmed ? 'servidor aceptó la respuesta.' : 'sin confirmación del servidor.'}`)

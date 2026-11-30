@@ -44,3 +44,24 @@ test('Instagram links accept public-media URL shapes and reject profiles, storie
     'https://www.instagram.com.evil.test/reel/Ch123-ab_/'
   ]) assert.equal(parseVideoLink(url), undefined, url)
 })
+
+test('TikTok direct and shared links resolve to the approved video page', async () => {
+  const video = 'https://www.tiktok.com/@creator/video/123456789'
+  assert.deepEqual(parseVideoLink('https://m.tiktok.com/@creator/video/123456789/?is_from_webapp=1'), { url: video })
+  for (const shared of ['https://vm.tiktok.com/Z123/', 'https://vt.tiktok.com/Z123/', 'https://www.tiktok.com/t/Z123/']) {
+    let calls = 0
+    assert.equal(await resolveVideoLink(shared, async (url) => {
+      calls++
+      assert.equal(url, shared)
+      return new Response(null, { status: 302, headers: { location: `${video}?tracking=1` } })
+    }), video)
+    assert.equal(calls, 1)
+  }
+  for (const rejected of [
+    'https://www.tiktok.com/@creator', 'https://www.tiktok.com/@creator/photo/123456789',
+    'https://www.tiktok.com.evil.test/@creator/video/123456789', 'https://vm.tiktok.com:444/Z123/',
+  ]) assert.equal(parseVideoLink(rejected), undefined)
+
+  await assert.rejects(resolveVideoLink('https://vm.tiktok.com/Z123/', async () =>
+    new Response(null, { status: 302, headers: { location: 'https://www.instagram.com/reel/ABC/' } })), /No pude descargar/)
+})
