@@ -12,14 +12,23 @@ const MAX_VIDEO_BYTES = 64 * 1024 * 1024
 const MAX_WEBP_BYTES = 500 * 1024
 const WEBP_SIZE = 320
 
-export function getStickerRequest(content) {
-  const message = content?.ephemeralMessage?.message ?? content
-  const text = message?.conversation ?? message?.extendedTextMessage?.text ?? message?.videoMessage?.caption
-  if (text?.trim().toLowerCase() !== '/st') return
+function unwrapMessage(content) {
+  while (content?.ephemeralMessage?.message || content?.deviceSentMessage?.message) {
+    content = content.ephemeralMessage?.message ?? content.deviceSentMessage.message
+  }
+  return content
+}
 
-  const quoted = message.extendedTextMessage?.contextInfo?.quotedMessage
+export function getCommand(content) {
+  const message = unwrapMessage(content)
+  const text = message?.conversation ?? message?.extendedTextMessage?.text ?? message?.videoMessage?.caption
+  const command = text?.trim().match(/^[/.](st|menu)$/i)?.[1].toLowerCase()
+  if (!command) return
+  if (command === 'menu') return { command }
+
+  const quoted = unwrapMessage(message.extendedTextMessage?.contextInfo?.quotedMessage)
   const video = message.videoMessage ?? quoted?.videoMessage
-  return { video: video?.viewOnce || video?.gifPlayback ? undefined : video }
+  return { command, video: video?.viewOnce || video?.gifPlayback ? undefined : video }
 }
 
 async function* limitVideo(source) {

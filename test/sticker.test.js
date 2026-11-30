@@ -6,19 +6,19 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { getStickerRequest, convertVideo } from '../sticker.js'
+import { getCommand, convertVideo } from '../sticker.js'
 
 const exec = promisify(execFile)
 const video = { url: 'https://example.test/clip', seconds: 12 }
 
 test('only /st selects a regular video', () => {
   const reply = { extendedTextMessage: { text: '/st', contextInfo: { quotedMessage: { videoMessage: video } } } }
-  assert.equal(getStickerRequest(reply).video, video)
-  assert.equal(getStickerRequest({ videoMessage: { ...video, caption: '/st' } }).video.seconds, 12)
-  assert.equal(getStickerRequest({ conversation: '/st' }).video, undefined)
-  assert.equal(getStickerRequest({ conversation: '/menu' }), undefined)
+  assert.equal(getCommand(reply).video, video)
+  assert.equal(getCommand({ videoMessage: { ...video, caption: '/st' } }).video.seconds, 12)
+  assert.equal(getCommand({ conversation: '/st' }).video, undefined)
+  assert.equal(getCommand({ conversation: '/otro' }), undefined)
   reply.extendedTextMessage.contextInfo.quotedMessage = { viewOnceMessageV2: { message: { videoMessage: video } } }
-  assert.equal(getStickerRequest(reply).video, undefined)
+  assert.equal(getCommand(reply).video, undefined)
 })
 
 test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (t) => {

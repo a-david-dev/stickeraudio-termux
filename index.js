@@ -3,13 +3,12 @@ import { stdin, stdout } from 'node:process'
 import makeWASocket, {
   Browsers,
   DisconnectReason,
-  downloadContentFromMessage,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
-import { convertVideo, getStickerRequest } from './sticker.js'
-import { enableSoundStickerEncoding, sendSoundSticker } from './whatsapp.js'
+import { createMessageHandler } from './bot.js'
+import { enableSoundStickerEncoding } from './whatsapp.js'
 
 const logger = pino({ level: 'silent' })
 process.umask(0o077)
@@ -30,35 +29,7 @@ if (!state.creds.registered) {
   }
 }
 
-let processing = false
-
-async function handleMessage(socket, message) {
-  const chat = message.key.remoteJid
-  if (!chat || !/@(?:g\.us|lid|s\.whatsapp\.net)$/.test(chat)) return
-  const request = getStickerRequest(message.message)
-  if (!request) return
-
-  const reply = (text) => socket.sendMessage(chat, { text }, { quoted: message })
-  if (!request.video) return reply('Responde a un video con audio con /st o pon /st como pie del video.')
-  if (processing) return reply('Estoy convirtiendo otro video. Intenta de nuevo en un momento.')
-
-  processing = true
-  try {
-    const input = await downloadContentFromMessage(request.video, 'video', {
-      options: { timeout: 30_000 },
-    })
-    const media = await convertVideo(input)
-    await sendSoundSticker(socket, chat, media, request.video.seconds, message)
-  } catch (error) {
-    console.error('No se pudo crear el sticker:', error.message)
-    const help = error.code === 'ENOENT'
-      ? 'Instala FFmpeg en Termux con pkg install ffmpeg.'
-      : error.stderr ? 'No pude convertir el video. Prueba con otro MP4 con audio.' : error.message
-    await reply(help)
-  } finally {
-    processing = false
-  }
-}
+const handleMessages = createMessageHandler()
 
 function connect() {
   const socket = makeWASocket({
@@ -91,7 +62,7 @@ function connect() {
       }
     }
 
-    if (connection === 'open') console.log('Conectado. Responde a un video con /st.')
+    if (connection === 'open') console.log('Conectado. Envía /menu o responde a un video con /st.')
     if (connection !== 'close' || stopping) return
 
     const code = lastDisconnect?.error?.output?.statusCode
@@ -101,16 +72,11 @@ function connect() {
       return
     }
 
-    console.log('Reconectando a WhatsApp…')
+    console.log(`Reconectando a WhatsApp… (código: ${code ?? 'desconocido'})`)
     setTimeout(connect, 2_500)
   })
 
-  socket.ev.on('messages.upsert', ({ type, messages }) => {
-    if (type !== 'notify') return
-    for (const message of messages) {
-      handleMessage(socket, message).catch((error) => console.error('No se pudo responder:', error.message))
-    }
-  })
+  socket.ev.on('messages.upsert', (update) => void handleMessages(socket, update))
 }
 
 connect()

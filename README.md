@@ -22,7 +22,11 @@ Como el repositorio es privado, clónalo con una cuenta de GitHub que tenga acce
 2. En WhatsApp, abre **Dispositivos vinculados → Vincular un dispositivo → Vincular con número de teléfono** e introduce el código que aparece.
 3. Responde a un video con audio con **`/st`** o escribe **`/st`** en su pie. Se aceptan videos MP4 normales de hasta 64 MB.
 
+Envía **`/menu`** para ver la ayuda. El bot reacciona al comando con ⏳ mientras convierte el video, ✅ después de enviar el sticker o ❌ si ocurre un error. También acepta `.st` y `.menu`.
+
 Funciona mientras Termux está abierto y tiene internet. Guarda la carpeta `session/` en privado. Si WhatsApp cierra la sesión, puedes mover esa carpeta y volver a vincular el bot.
+
+Termux muestra los comandos detectados, el resultado de la conversión y el código de desconexión. Si el bot se conecta y no responde, arráncalo con `DEBUG=1 npm start` para ver si WhatsApp está entregando mensajes.
 
 Ejecuta `npm test` para comprobar el comando y la conversión local. La prueba de conversión usa FFmpeg.
 
