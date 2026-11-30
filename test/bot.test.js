@@ -7,7 +7,7 @@ function message(id, content, timestamp = 103) {
   return { key: { remoteJid: '123@g.us', id, fromMe: true }, message: content, messageTimestamp: timestamp }
 }
 
-function fixture(sendSticker, download = async () => null, withFacebookVideo) {
+function fixture(sendSticker, download = async () => null, withVideoLink) {
   const actions = []
   const reactionKeys = []
   const socket = {
@@ -23,7 +23,7 @@ function fixture(sendSticker, download = async () => null, withFacebookVideo) {
   const handle = createMessageHandler({
     startedAt: 100,
     download,
-    withFacebookVideo,
+    withVideoLink,
     convert: async () => null,
     sendSticker: sendSticker ?? (async () => { actions.push('sticker'); return true }),
   })
@@ -107,8 +107,9 @@ test('a video that remains unavailable asks for a resend without exposing the do
   assert.deepEqual(actions, ['⏳', '❌', 'No pude descargar el video desde WhatsApp. Vuelve a enviarlo y responde con /st.'])
 })
 
-test('/stl converts a Facebook link from the command or its quoted message', async () => {
+test('/stl converts a Facebook or Instagram link from the command or its quoted message', async () => {
   const link = 'https://www.facebook.com/reel/12345/'
+  const instagram = 'https://www.instagram.com/reel/Ch123-ab_/'
   const sources = []
   const { actions, handle, socket } = fixture(undefined, async () => {
     assert.fail('should not download a WhatsApp attachment')
@@ -122,10 +123,10 @@ test('/stl converts a Facebook link from the command or its quoted message', asy
   await handle(socket, { type: 'notify', messages: [
     message('facebook-2', { extendedTextMessage: {
       text: '.stl',
-      contextInfo: { quotedMessage: { conversation: link } },
+      contextInfo: { quotedMessage: { conversation: instagram } },
     } }),
   ] })
-  assert.deepEqual(sources, [link, link])
+  assert.deepEqual(sources, [link, instagram])
   assert.deepEqual(actions, ['⏳', 'sticker', '✅', '⏳', 'sticker', '✅'])
 })
 

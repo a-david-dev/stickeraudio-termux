@@ -6,22 +6,30 @@ import { join } from 'node:path'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
-const hosts = new Set(['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com'])
-const LINK_HELP = 'Envía un enlace público a un video o reel de Facebook con /stl.'
-const DOWNLOAD_ERROR = 'No pude descargar ese video público de Facebook. Prueba con el enlace directo al video o al reel.'
+const facebookHosts = new Set(['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com'])
+const LINK_HELP = 'Envía un enlace público a un video o reel de Facebook o Instagram con /stl.'
+const DOWNLOAD_ERROR = 'No pude descargar ese video público. Prueba con el enlace directo al video o al reel.'
 
-export function parseFacebookLink(link) {
+export function parseVideoLink(link) {
   if (!link || /\s/.test(link)) return
   let url
   try { url = new URL(link) } catch { return }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return
 
   const path = url.pathname.replace(/\/$/, '')
+  if (url.hostname === 'instagram.com' || url.hostname === 'www.instagram.com') {
+    const post = path.match(/^(?:\/[\w.]+)?\/(p|reels?|tv)\/([\w-]+)$/)
+    if (post && post[2] !== 'audio') {
+      const type = post[1] === 'reels' ? 'reel' : post[1]
+      return { url: `https://www.instagram.com/${type}/${post[2]}/` }
+    }
+    return
+  }
   if ((url.hostname === 'fb.watch' && /^\/[\w-]+$/.test(path))
-      || (hosts.has(url.hostname) && /^\/share\/[rv]\/[\w-]+$/.test(path))) {
+      || (facebookHosts.has(url.hostname) && /^\/share\/[rv]\/[\w-]+$/.test(path))) {
     return { short: `${url.origin}${path}/` }
   }
-  if (!hosts.has(url.hostname)) return
+  if (!facebookHosts.has(url.hostname)) return
 
   const reel = path.match(/^\/reel\/(\d+)$/)?.[1]
   if (reel) return { url: `https://www.facebook.com/reel/${reel}/` }
@@ -32,8 +40,8 @@ export function parseFacebookLink(link) {
   if (/^\d+$/.test(id ?? '')) return { url: `https://www.facebook.com/watch/?v=${id}` }
 }
 
-export async function resolveFacebookLink(link, request = fetch) {
-  let parsed = parseFacebookLink(link)
+export async function resolveVideoLink(link, request = fetch) {
+  let parsed = parseVideoLink(link)
   if (!parsed) throw new Error(LINK_HELP)
 
   for (let redirects = 0; parsed.short && redirects < 4; redirects++) {
@@ -41,29 +49,31 @@ export async function resolveFacebookLink(link, request = fetch) {
     await response.body?.cancel()
     const location = response.headers.get('location')
     if (response.status < 300 || response.status >= 400 || !location) break
-    parsed = parseFacebookLink(new URL(location, parsed.short).href)
+    const redirect = new URL(location, parsed.short)
+    if (!facebookHosts.has(redirect.hostname) && redirect.hostname !== 'fb.watch') break
+    parsed = parseVideoLink(redirect.href)
     if (!parsed) break
   }
   if (!parsed?.url) throw new Error(DOWNLOAD_ERROR)
   return parsed.url
 }
 
-export async function withFacebookVideo(link, consume) {
+export async function withVideoLink(link, consume) {
   let url
   try {
-    url = await resolveFacebookLink(link)
+    url = await resolveVideoLink(link)
   } catch (error) {
     throw new Error(error.message === LINK_HELP ? LINK_HELP : DOWNLOAD_ERROR)
   }
 
-  const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-facebook-'))
+  const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-link-'))
   try {
     const output = join(directory, 'video.mp4')
     let duration
     try {
       const { stdout } = await exec('yt-dlp', [
-        '--ignore-config', '--no-plugin-dirs', '--no-playlist',
-        '--use-extractors', 'facebook,facebook:reel',
+        '--ignore-config', '--no-plugin-dirs', '--no-playlist', '--playlist-items', '1',
+        '--use-extractors', new URL(url).hostname === 'www.instagram.com' ? 'instagram' : 'facebook,facebook:reel',
         '--socket-timeout', '15', '--retries', '1', '--max-filesize', '64M',
         '--download-sections', '*0-10',
         '--format', 'b[ext=mp4][height<=720]/bv[ext=mp4][height<=720]+ba[ext=m4a]/b[ext=mp4]',
