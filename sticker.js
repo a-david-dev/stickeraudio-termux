@@ -1,0 +1,64 @@
+import { execFile } from 'node:child_process'
+import { createWriteStream } from 'node:fs'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { pipeline } from 'node:stream/promises'
+import { promisify } from 'node:util'
+
+const exec = promisify(execFile)
+const MAX_SECONDS = 10
+const MAX_VIDEO_BYTES = 64 * 1024 * 1024
+const MAX_WEBP_BYTES = 500 * 1024
+const WEBP_SIZE = 320
+
+export function getStickerRequest(content) {
+  const message = content?.ephemeralMessage?.message ?? content
+  const text = message?.conversation ?? message?.extendedTextMessage?.text ?? message?.videoMessage?.caption
+  if (text?.trim().toLowerCase() !== '/st') return
+
+  const quoted = message.extendedTextMessage?.contextInfo?.quotedMessage
+  const video = message.videoMessage ?? quoted?.videoMessage
+  return { video: video?.viewOnce || video?.gifPlayback ? undefined : video }
+}
+
+async function* limitVideo(source) {
+  let bytes = 0
+  for await (const chunk of source) {
+    bytes += chunk.length
+    if (bytes > MAX_VIDEO_BYTES) throw new Error('Envía un video de hasta 64 MB.')
+    yield chunk
+  }
+}
+
+export async function convertVideo(source) {
+  const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-'))
+  try {
+    const input = join(directory, 'input.mp4')
+    const audio = join(directory, 'audio.ogg')
+    const sticker = join(directory, 'sticker.webp')
+    await pipeline(source, limitVideo, createWriteStream(input), { signal: AbortSignal.timeout(60_000) })
+
+    const common = ['-nostdin', '-v', 'error', '-y', '-t', String(MAX_SECONDS), '-f', 'mov', '-i', input]
+    const options = { timeout: 60_000 }
+    try {
+      await exec('ffmpeg', [...common, '-map', '0:a:0', '-vn', '-c:a', 'libopus',
+        '-b:a', '32k', '-ac', '1', '-ar', '48000', '-application', 'voip', audio], options)
+    } catch (error) {
+      if (error.stderr?.includes('matches no streams')) throw new Error('El video debe tener una pista de audio.')
+      throw error
+    }
+
+    for (const [fps, quality, resolution] of [[12, 65, 320], [10, 50, 256], [8, 36, 192], [5, 25, 128]]) {
+      const filter = `fps=${fps},scale=${resolution}:${resolution}:force_original_aspect_ratio=decrease,pad=${WEBP_SIZE}:${WEBP_SIZE}:(ow-iw)/2:(oh-ih)/2`
+      await exec('ffmpeg', [...common, '-map', '0:v:0', '-an', '-vf', filter,
+        '-c:v', 'libwebp_anim', '-quality', String(quality), '-loop', '0', sticker], options)
+      if ((await stat(sticker)).size <= MAX_WEBP_BYTES) {
+        return { webp: await readFile(sticker), ogg: await readFile(audio) }
+      }
+    }
+    throw new Error('El sticker supera 500 KB. Prueba con un video más corto.')
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}

@@ -1,0 +1,12 @@
+{
+  "name": "stickeraudio-termux",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": { "node": ">=22" },
+  "scripts": { "start": "node index.js", "test": "node --test" },
+  "dependencies": {
+    "@whiskeysockets/baileys": "7.0.0-rc14",
+    "pino": "^9.14.0"
+  }
+}
