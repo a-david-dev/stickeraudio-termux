@@ -1,0 +1,84 @@
+import { execFile } from 'node:child_process'
+import { createReadStream } from 'node:fs'
+import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { tmpdir } from 'node:os'
+import { join } from 'node:path'
+import { promisify } from 'node:util'
+
+const exec = promisify(execFile)
+const hosts = new Set(['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com'])
+const LINK_HELP = 'Envía un enlace público a un video o reel de Facebook con /stl.'
+const DOWNLOAD_ERROR = 'No pude descargar ese video público de Facebook. Prueba con el enlace directo al video o al reel.'
+
+export function parseFacebookLink(link) {
+  if (!link || /\s/.test(link)) return
+  let url
+  try { url = new URL(link) } catch { return }
+  if (url.protocol !== 'https:' || url.username || url.password || url.port) return
+
+  const path = url.pathname.replace(/\/$/, '')
+  if ((url.hostname === 'fb.watch' && /^\/[\w-]+$/.test(path))
+      || (hosts.has(url.hostname) && /^\/share\/[rv]\/[\w-]+$/.test(path))) {
+    return { short: `${url.origin}${path}/` }
+  }
+  if (!hosts.has(url.hostname)) return
+
+  const reel = path.match(/^\/reel\/(\d+)$/)?.[1]
+  if (reel) return { url: `https://www.facebook.com/reel/${reel}/` }
+
+  const id = ['/watch', '/video.php', '/video/video.php'].includes(path)
+    ? url.searchParams.get('v')
+    : path.match(/^(?:\/[\w.-]+)?\/videos\/(?:[\w.-]+\/)?(\d+)$/)?.[1]
+  if (/^\d+$/.test(id ?? '')) return { url: `https://www.facebook.com/watch/?v=${id}` }
+}
+
+export async function resolveFacebookLink(link, request = fetch) {
+  let parsed = parseFacebookLink(link)
+  if (!parsed) throw new Error(LINK_HELP)
+
+  for (let redirects = 0; parsed.short && redirects < 4; redirects++) {
+    const response = await request(parsed.short, { redirect: 'manual', signal: AbortSignal.timeout(10_000) })
+    await response.body?.cancel()
+    const location = response.headers.get('location')
+    if (response.status < 300 || response.status >= 400 || !location) break
+    parsed = parseFacebookLink(new URL(location, parsed.short).href)
+    if (!parsed) break
+  }
+  if (!parsed?.url) throw new Error(DOWNLOAD_ERROR)
+  return parsed.url
+}
+
+export async function withFacebookVideo(link, consume) {
+  let url
+  try {
+    url = await resolveFacebookLink(link)
+  } catch (error) {
+    throw new Error(error.message === LINK_HELP ? LINK_HELP : DOWNLOAD_ERROR)
+  }
+
+  const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-facebook-'))
+  try {
+    const output = join(directory, 'video.mp4')
+    let duration
+    try {
+      const { stdout } = await exec('yt-dlp', [
+        '--ignore-config', '--no-plugin-dirs', '--no-playlist',
+        '--use-extractors', 'facebook,facebook:reel',
+        '--socket-timeout', '15', '--retries', '1', '--max-filesize', '64M',
+        '--download-sections', '*0-10',
+        '--format', 'b[ext=mp4][height<=720]/bv[ext=mp4][height<=720]+ba[ext=m4a]/b[ext=mp4]',
+        '--merge-output-format', 'mp4',
+        '--output', join(directory, 'video.%(ext)s'),
+        '--print', 'after_move:%(duration)s', '--', url,
+      ], { timeout: 90_000 })
+      duration = Number(stdout.trim())
+    } catch (error) {
+      if (error.code === 'ENOENT') throw new Error('Instala yt-dlp en Termux con pkg install python-yt-dlp.')
+      throw new Error(DOWNLOAD_ERROR)
+    }
+    if ((await stat(output).catch(() => null))?.isFile() !== true) throw new Error(DOWNLOAD_ERROR)
+    return await consume(createReadStream(output), duration)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}

@@ -1,9 +1,11 @@
 import { downloadContentFromMessage } from '@whiskeysockets/baileys'
+import { withFacebookVideo as openFacebookVideo } from './facebook.js'
 import { convertVideo, getCommand } from './sticker.js'
 import { downloadStickerVideo, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
 const HELP = 'Responde a un video con audio con /st o pon /st como pie del video.'
-const MENU = '🎬 *StickerAudio*\n\n*/st* — Responde a un video con audio o escribe /st como pie del video. Uso los primeros 10 segundos.\n\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
+const LINK_HELP = 'Escribe /stl seguido de un enlace público de Facebook o responde a ese enlace con /stl.'
+const MENU = '🎬 *StickerAudio*\n\n*/st* — Responde a un video con audio o escribe /st como pie del video. Uso los primeros 10 segundos.\n*/stl <enlace>* — Convierte un video público de Facebook.\n\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
 
 function logAck(command, confirmed) {
   console.log(`[WhatsApp] /${command}: ${confirmed ? 'servidor aceptó la respuesta.' : 'sin confirmación del servidor.'}`)
@@ -12,6 +14,7 @@ function logAck(command, confirmed) {
 export function createMessageHandler({
   startedAt = Math.floor(Date.now() / 1000),
   download = downloadContentFromMessage,
+  withFacebookVideo = openFacebookVideo,
   convert = convertVideo,
   sendSticker = sendSoundSticker,
 } = {}) {
@@ -39,7 +42,8 @@ export function createMessageHandler({
       logAck('menu', confirmed)
       return
     }
-    if (!request.video) return reply(HELP)
+    const fromFacebook = request.command === 'stl'
+    if (fromFacebook ? !request.link : !request.video) return reply(fromFacebook ? LINK_HELP : HELP)
     if (processing) return reply('Estoy convirtiendo otro video. Intenta de nuevo en un momento.')
 
     const react = (text) => socket.sendMessage(chat, { react: { text, key: message.key } })
@@ -48,14 +52,18 @@ export function createMessageHandler({
     processing = true
     try {
       await react('⏳')
-      console.log('[st] Descargando el video y convirtiendo hasta 10 segundos.')
-      const input = await downloadStickerVideo(socket, request, message.key, download)
-      const media = await convert(input)
-      const confirmed = await sendSticker(socket, chat, media, request.video.seconds, message)
-      logAck('st', confirmed)
+      console.log(`[${request.command}] Descargando el video y convirtiendo hasta 10 segundos.`)
+      async function convertAndSend(input, seconds) {
+        const media = await convert(input)
+        return sendSticker(socket, chat, media, seconds, message)
+      }
+      const confirmed = fromFacebook
+        ? await withFacebookVideo(request.link, convertAndSend)
+        : await convertAndSend(await downloadStickerVideo(socket, request, message.key, download), request.video.seconds)
+      logAck(request.command, confirmed)
       await react(confirmed ? '✅' : '⚠️')
     } catch (error) {
-      console.error('[st] No se pudo crear o enviar el sticker:', error.message)
+      console.error(`[${request.command}] No se pudo crear o enviar el sticker:`, error.message)
       await react('❌')
       const help = error.code === 'ENOENT'
         ? 'Instala FFmpeg en Termux con pkg install ffmpeg.'

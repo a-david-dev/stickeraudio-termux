@@ -7,7 +7,7 @@ function message(id, content, timestamp = 103) {
   return { key: { remoteJid: '123@g.us', id, fromMe: true }, message: content, messageTimestamp: timestamp }
 }
 
-function fixture(sendSticker, download = async () => null) {
+function fixture(sendSticker, download = async () => null, withFacebookVideo) {
   const actions = []
   const reactionKeys = []
   const socket = {
@@ -23,6 +23,7 @@ function fixture(sendSticker, download = async () => null) {
   const handle = createMessageHandler({
     startedAt: 100,
     download,
+    withFacebookVideo,
     convert: async () => null,
     sendSticker: sendSticker ?? (async () => { actions.push('sticker'); return true }),
   })
@@ -104,4 +105,33 @@ test('a video that remains unavailable asks for a resend without exposing the do
   await handle(socket, { type: 'notify', messages: [message('still-unavailable', { videoMessage: { ...video, caption: '/st' } })] })
   assert.equal(downloads, 2)
   assert.deepEqual(actions, ['⏳', '❌', 'No pude descargar el video desde WhatsApp. Vuelve a enviarlo y responde con /st.'])
+})
+
+test('/stl converts a Facebook link from the command or its quoted message', async () => {
+  const link = 'https://www.facebook.com/reel/12345/'
+  const sources = []
+  const { actions, handle, socket } = fixture(undefined, async () => {
+    assert.fail('should not download a WhatsApp attachment')
+  }, async (url, consume) => {
+    sources.push(url)
+    return consume(null, 7)
+  })
+  await handle(socket, { type: 'notify', messages: [
+    message('facebook-1', { conversation: `/stl ${link}` }),
+  ] })
+  await handle(socket, { type: 'notify', messages: [
+    message('facebook-2', { extendedTextMessage: {
+      text: '.stl',
+      contextInfo: { quotedMessage: { conversation: link } },
+    } }),
+  ] })
+  assert.deepEqual(sources, [link, link])
+  assert.deepEqual(actions, ['⏳', 'sticker', '✅', '⏳', 'sticker', '✅'])
+})
+
+test('/stl without a link shows usage', async () => {
+  const { actions, handle, socket } = fixture()
+  await handle(socket, { type: 'notify', messages: [message('missing-link', { conversation: '/stl' })] })
+  assert.equal(actions.length, 1)
+  assert.match(actions[0], /Facebook/)
 })
