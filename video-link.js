@@ -127,7 +127,8 @@ export async function withVideoLink(link, consume) {
     const output = join(directory, 'video.mp4')
     const { stdout } = await runDownloader(url, extractors[new URL(url).hostname], [
       '--max-filesize', '64M', '--download-sections', '*0-10',
-      '--format', 'b[ext=mp4][height<=720]/bv[ext=mp4][height<=720]+ba[ext=m4a]/b[ext=mp4]',
+      '--format-sort', 'res:720,fps',
+      '--format', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]',
       '--merge-output-format', 'mp4',
       '--output', join(directory, 'video.%(ext)s'),
       '--print', 'after_move:%(duration)s',

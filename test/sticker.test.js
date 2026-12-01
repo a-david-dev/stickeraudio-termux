@@ -106,3 +106,32 @@ test('/stl is the only sticker command and can take an explicit or quoted URL', 
     text: '/stl', contextInfo: { quotedMessage: { conversation: link } },
   } }), { command: 'stl', link })
 })
+
+test('a short moving video keeps more than twelve frames per second when it fits', async (t) => {
+  try { await exec('ffmpeg', ['-version']) } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('FFmpeg is not installed')
+    throw error
+  }
+  const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-fps-'))
+  try {
+    const input = join(directory, 'video.mp4')
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=512x512:rate=30',
+      '-f', 'lavfi', '-i', 'sine=frequency=660', '-t', '1', '-c:v', 'mpeg4', '-c:a', 'aac', input])
+    const { webp } = await convertVideo(createReadStream(input))
+    let frames = 0
+    let durationMs = 0
+    for (let offset = 12; offset + 8 <= webp.length;) {
+      const length = webp.readUInt32LE(offset + 4)
+      if (webp.toString('ascii', offset, offset + 4) === 'ANMF') {
+        frames++
+        durationMs += webp.readUIntLE(offset + 20, 3)
+      }
+      offset += 8 + length + (length % 2)
+    }
+    assert.ok(durationMs >= 950 && durationMs <= 1050)
+    assert.ok(frames >= 14, `Only ${frames} frames fit`)
+    assert.ok(webp.length <= 500 * 1024)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})

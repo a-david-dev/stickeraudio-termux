@@ -90,7 +90,15 @@ export async function convertVideo(source) {
       throw error
     }
 
-    const profiles = [[12, 72, STICKER_SIZE], [12, 60, 416], [10, 52, 320], [8, 38, 224], [5, 25, 128]]
+    const profiles = [
+      [15, 72, STICKER_SIZE],
+      [12, 68, STICKER_SIZE],
+      [12, 56, 416],
+      [10, 42, 256],
+      [8, 32, 160],
+      [8, 22, 128],
+      [5, 25, 128],
+    ]
     for (const [fps, quality, resolution] of profiles) {
       const filter = [
         `fps=${fps}`,

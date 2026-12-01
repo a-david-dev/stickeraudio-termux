@@ -1,6 +1,6 @@
 # StickerAudio Termux
 
-Bot de WhatsApp que convierte los primeros 10 segundos de un video en un sticker animado de 512 × 512 píxeles con su audio. FFmpeg hace la conversión en el teléfono y ajusta la compresión para que el WebP no supere 500 KB. Baileys usa la conexión de WhatsApp para descargar el video y enviar el sticker.
+Bot de WhatsApp que convierte los primeros 10 segundos de un video en un sticker animado de 512 × 512 píxeles con su audio. FFmpeg hace la conversión en el teléfono e intenta conservar hasta 15 cuadros por segundo dentro del límite de 500 KB por WebP. Baileys usa la conexión de WhatsApp para descargar el video y enviar el sticker.
 
 ## Instalar en Termux
 
