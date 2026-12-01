@@ -26,7 +26,7 @@ Para convertir un video público de Facebook, Instagram o TikTok, instala `pkg i
 
 Para recibir un MP3, usa **`/musica <enlace>`** o responde con **`/musica`** al mensaje que contiene un enlace público de YouTube, Facebook, Instagram o TikTok. El MP3 se envía como audio reproducible en el mismo chat, con un límite de 15 MB. Para YouTube, instala también `pkg install yt-dlp-ejs`.
 
-Los stickers llevan el nombre del paquete y el crédito en sus datos. Puedes personalizarlos al arrancar con `STICKER_PACK_NAME="Mi paquete" STICKER_AUTHOR="Hecho por mí" npm start`. WhatsApp decide si muestra esos datos en la información del sticker.
+Los stickers llevan **StickerAudio** como paquete y **david-dev** como autor en sus datos. Puedes personalizarlos al arrancar con `STICKER_PACK_NAME="Mi paquete" STICKER_AUTHOR="Mi nombre" npm start`. WhatsApp decide si muestra esos datos en la información del sticker.
 
 Funciona mientras Termux está abierto y tiene internet. Guarda la carpeta `session/` en privado. Si WhatsApp cierra la sesión, puedes mover esa carpeta y volver a vincular el bot.
 

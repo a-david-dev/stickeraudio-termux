@@ -16,7 +16,7 @@ export const STICKER_SIZE = 512
 
 async function creditSticker(webp) {
   const name = (process.env.STICKER_PACK_NAME?.trim() || 'StickerAudio').slice(0, 128)
-  const author = (process.env.STICKER_AUTHOR?.trim() || 'Hecho con StickerAudio').slice(0, 128)
+  const author = (process.env.STICKER_AUTHOR?.trim() || 'david-dev').slice(0, 128)
   const id = createHash('sha256').update(JSON.stringify([name, author])).digest('hex').slice(0, 16)
   const fields = Buffer.from(JSON.stringify({
     'sticker-pack-id': `stickeraudio-${id}`,

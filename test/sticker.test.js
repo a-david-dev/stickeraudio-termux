@@ -52,7 +52,7 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
     }
     assert.deepEqual(canvas, [512, 512])
     assert.equal(credit?.['sticker-pack-name'], 'StickerAudio')
-    assert.equal(credit?.['sticker-pack-publisher'], 'Hecho con StickerAudio')
+    assert.equal(credit?.['sticker-pack-publisher'], 'david-dev')
     assert.ok(durationMs >= 9900 && durationMs <= 10100, `WebP duration: ${durationMs} ms`)
     assert.equal(ogg.toString('ascii', 0, 4), 'OggS')
     assert.ok(ogg.includes(Buffer.from('OpusHead')))
