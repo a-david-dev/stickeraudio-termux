@@ -5,9 +5,10 @@ import makeWASocket, {
   DEFAULT_CONNECTION_CONFIG,
   DisconnectReason,
   makeCacheableSignalKeyStore,
-  useMultiFileAuthState,
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
+import qrcode from 'qrcode-terminal'
+import { hasLinkedDevice, loadSession } from './auth-session.js'
 import { createMessageHandler } from './bot.js'
 import { findReplacementVersion } from './connection-version.js'
 import { enableSoundStickerEncoding } from './whatsapp.js'
@@ -16,9 +17,10 @@ const logger = pino({ level: 'silent' })
 process.umask(0o077)
 enableSoundStickerEncoding()
 
-const { state, saveCreds } = await useMultiFileAuthState('./session')
+const { state, saveCreds } = await loadSession('./session')
+const useQr = process.argv.includes('--qr')
 let phoneNumber
-if (!state.creds.registered) {
+if (!hasLinkedDevice(state.creds) && !useQr) {
   const prompt = createInterface({ input: stdin, output: stdout })
   try {
     phoneNumber = (await prompt.question('Número de WhatsApp con código de país: ')).replace(/[ +()-]/g, '')
@@ -47,12 +49,18 @@ function connect() {
   let requestedCode = false
   let stopping = false
 
-  socket.ev.on('creds.update', () => saveCreds().catch((error) => {
-    console.error('No se pudo guardar la sesión:', error.message)
-  }))
+  socket.ev.on('creds.update', () => {
+    if (hasLinkedDevice(state.creds)) void saveCreds().catch((error) => {
+      console.error('No se pudo guardar la sesión:', error.message)
+    })
+  })
 
   socket.ev.on('connection.update', async ({ connection, lastDisconnect, qr }) => {
-    if (qr && phoneNumber && !state.creds.registered && !requestedCode) {
+    if (qr && useQr && !hasLinkedDevice(state.creds)) {
+      console.log('En WhatsApp, abre Dispositivos vinculados y escanea este QR.')
+      qrcode.generate(qr, { small: true })
+    }
+    if (qr && phoneNumber && !hasLinkedDevice(state.creds) && !requestedCode) {
       requestedCode = true
       try {
         const code = await socket.requestPairingCode(phoneNumber)
@@ -70,8 +78,16 @@ function connect() {
     if (connection !== 'close' || stopping) return
 
     const code = lastDisconnect?.error?.output?.statusCode
-    if (code === DisconnectReason.loggedOut || code === DisconnectReason.connectionReplaced) {
-      console.error('Sesión cerrada o reemplazada. Revisa los dispositivos vinculados en WhatsApp.')
+    if (code === DisconnectReason.connectionReplaced) {
+      console.error('WhatsApp reemplazó la conexión (440). Detén las otras instancias que usan esta sesión.')
+      process.exitCode = 1
+      return
+    }
+    if (code === DisconnectReason.loggedOut || (requestedCode && !hasLinkedDevice(state.creds))) {
+      console.error(`WhatsApp cerró la vinculación o la sesión (código: ${code ?? 'desconocido'}).`)
+      console.error(hasLinkedDevice(state.creds)
+        ? 'Revisa el dispositivo del bot en WhatsApp antes de volver a vincular.'
+        : 'Inicia de nuevo para obtener un código fresco o usa npm start -- --qr.')
       process.exitCode = 1
       return
     }
