@@ -1,7 +1,7 @@
 import { downloadContentFromMessage } from '@whiskeysockets/baileys'
 import { withMusicAudio as openMusicAudio, withVideoLink as openVideoLink } from './video-link.js'
 import { convertVideo, getCommand } from './sticker.js'
-import { downloadStickerVideo, sendSoundSticker, sendWithAck } from './whatsapp.js'
+import { downloadStickerVideo, sendMusicAudio, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
 const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>.'
 const MUSIC_HELP = 'Escribe /musica <enlace> o responde con /musica a un enlace público de YouTube, Facebook, Instagram o TikTok.'
@@ -55,11 +55,10 @@ export function createMessageHandler({
       await react('⏳')
       if (music) {
         console.log('[musica] Descargando y convirtiendo a MP3.')
-        const confirmed = await withMusicAudio(request.link, (document) => sendWithAck(
-          socket, (messageId) => socket.sendMessage(chat, {
-            document, mimetype: 'audio/mpeg', fileName: 'musica.mp3',
-          }, { messageId, quoted: message })
-        ))
+        const confirmed = await withMusicAudio(request.link, (audio) => {
+          console.log(`[musica] MP3 listo (${audio.length} bytes). Subiendo como audio de WhatsApp.`)
+          return sendMusicAudio(socket, chat, audio, message)
+        })
         logAck(request.command, confirmed)
         await react(confirmed ? '✅' : '⚠️')
         return

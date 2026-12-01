@@ -137,16 +137,27 @@ test('/stl without a link shows usage', async () => {
   assert.match(actions[0], /Facebook/)
 })
 
-test('/musica sends an MP3 from a pasted or quoted link and confirms the upload', async () => {
+test('/musica uploads MP3 as WhatsApp audio before waiting for acknowledgement', async () => {
   const uploads = []
   const audioLinks = []
-  const reactions = []
+  const steps = []
   const link = 'https://youtu.be/BaW_jenozKc'
   const socket = {
-    async waitForMessage(id) { return { tag: 'ack', attrs: { class: 'message', id } } },
+    user: { id: '123@s.whatsapp.net' },
+    async waitForMessage(id) {
+      steps.push('esperando confirmación')
+      return { tag: 'ack', attrs: { class: 'message', id } }
+    },
+    async waUploadToServer(_path, options) {
+      steps.push(options.mediaType)
+      return { mediaUrl: 'https://mmg.whatsapp.net/sample', directPath: '/sample' }
+    },
+    async relayMessage(chat, payload) {
+      assert.equal(chat, '123@g.us')
+      uploads.push(payload.audioMessage)
+    },
     async sendMessage(_chat, payload) {
-      if (payload.react) reactions.push(payload.react.text)
-      else uploads.push(payload)
+      steps.push(payload.react?.text ?? payload.text ?? 'documento')
     },
   }
   const handler = createMessageHandler({
@@ -161,8 +172,9 @@ test('/musica sends an MP3 from a pasted or quoted link and confirms the upload'
     extendedTextMessage: { text: '/musica', contextInfo: { quotedMessage: { conversation: link } } },
   })] })
   assert.deepEqual(audioLinks, [link, link])
-  assert.deepEqual(reactions, ['⏳', '✅', '⏳', '✅'])
-  assert.deepEqual(uploads, Array.from({ length: 2 }, () => ({
-    document: Buffer.from('mp3'), mimetype: 'audio/mpeg', fileName: 'musica.mp3',
-  })))
+  assert.deepEqual(steps, ['⏳', 'audio', 'esperando confirmación', '✅', '⏳', 'audio', 'esperando confirmación', '✅'])
+  assert.deepEqual(uploads.map(({ mimetype, ptt, contextInfo }) => [mimetype, ptt, contextInfo.stanzaId]), [
+    ['audio/mpeg', false, 'audio-1'],
+    ['audio/mpeg', false, 'audio-2'],
+  ])
 })

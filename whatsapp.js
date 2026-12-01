@@ -1,4 +1,4 @@
-import { areJidsSameUser, generateMessageIDV2, prepareWAMessageMedia, proto } from '@whiskeysockets/baileys'
+import { areJidsSameUser, generateMessageIDV2, generateWAMessageFromContent, prepareWAMessageMedia, proto } from '@whiskeysockets/baileys'
 import { STICKER_SIZE } from './sticker.js'
 
 const refreshes = new WeakSet()
@@ -58,6 +58,19 @@ export async function sendWithAck(socket, send) {
   if (ack?.tag !== 'ack' || ack.attrs?.class !== 'message' || ack.attrs.id !== id) return false
   if (ack.attrs.error) throw new Error(`WhatsApp rechazó el mensaje (código ${ack.attrs.error}).`)
   return true
+}
+
+export async function sendMusicAudio(socket, chat, audio, quoted) {
+  const content = await prepareWAMessageMedia(
+    { audio, mimetype: 'audio/mpeg', ptt: false },
+    { upload: socket.waUploadToServer }
+  )
+  return sendWithAck(socket, (messageId) => {
+    const message = generateWAMessageFromContent(chat, content, {
+      messageId, quoted, userJid: socket.user.id,
+    })
+    return socket.relayMessage(chat, message.message, { messageId })
+  })
 }
 
 // Basado en el formato de sticker con sonido de NaufraBot Base.
