@@ -11,11 +11,11 @@ import { getCommand, convertVideo } from '../sticker.js'
 const exec = promisify(execFile)
 const video = { url: 'https://example.test/clip', seconds: 12 }
 
-test('only /st selects a regular video', () => {
-  const reply = { extendedTextMessage: { text: '/st', contextInfo: { quotedMessage: { videoMessage: video } } } }
+test('only /stl selects a regular video', () => {
+  const reply = { extendedTextMessage: { text: '/stl', contextInfo: { quotedMessage: { videoMessage: video } } } }
   assert.equal(getCommand(reply).video, video)
-  assert.equal(getCommand({ videoMessage: { ...video, caption: '/st' } }).video.seconds, 12)
-  assert.equal(getCommand({ conversation: '/st' }).video, undefined)
+  assert.equal(getCommand({ videoMessage: { ...video, caption: '/stl' } }).video.seconds, 12)
+  assert.equal(getCommand({ conversation: '/stl' }).video, undefined)
   assert.equal(getCommand({ conversation: '/otro' }), undefined)
   reply.extendedTextMessage.contextInfo.quotedMessage = { viewOnceMessageV2: { message: { videoMessage: video } } }
   assert.equal(getCommand(reply).video, undefined)
@@ -87,4 +87,16 @@ test('portrait and landscape videos fill the sticker canvas without black corner
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
+})
+
+test('/stl is the only sticker command and can take an explicit or quoted URL', () => {
+  const link = 'https://www.tiktok.com/@creator/video/12345'
+  for (const legacy of ['/st', '.st', '.stl']) {
+    assert.equal(getCommand({ videoMessage: { ...video, caption: legacy } }), undefined)
+  }
+
+  assert.deepEqual(getCommand({ videoMessage: { ...video, caption: `/stl ${link}` } }), { command: 'stl', link })
+  assert.deepEqual(getCommand({ extendedTextMessage: {
+    text: '/stl', contextInfo: { quotedMessage: { conversation: link } },
+  } }), { command: 'stl', link })
 })

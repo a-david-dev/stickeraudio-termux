@@ -73,7 +73,7 @@ function connect() {
       }
     }
 
-    if (connection === 'open') console.log('Conectado. Envía /menu o responde a un video con /st.')
+    if (connection === 'open') console.log('Conectado. Usa /menu para ver cómo crear stickers con /stl.')
     if (connection !== 'close' || stopping) return
 
     const code = lastDisconnect?.error?.output?.statusCode

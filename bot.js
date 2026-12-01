@@ -3,9 +3,8 @@ import { withVideoLink as openVideoLink } from './video-link.js'
 import { convertVideo, getCommand } from './sticker.js'
 import { downloadStickerVideo, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
-const HELP = 'Responde a un video con audio con /st o pon /st como pie del video.'
-const LINK_HELP = 'Escribe /stl seguido de un enlace público de Facebook, Instagram o TikTok, o responde a ese enlace con /stl.'
-const MENU = '🎬 *StickerAudio*\n\n*/st* — Responde a un video con audio o escribe /st como pie del video. Uso los primeros 10 segundos.\n*/stl <enlace>* — Convierte un video público de Facebook, Instagram o TikTok.\n\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
+const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>.'
+const MENU = '🎬 *StickerAudio*\n\n*/stl* — Responde a un video con audio o escribe /stl como pie del video.\n*/stl <enlace>* — Pega un enlace público de Facebook, Instagram o TikTok, o responde a ese enlace con /stl.\n\nUso los primeros 10 segundos.\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
 
 function logAck(command, confirmed) {
   console.log(`[WhatsApp] /${command}: ${confirmed ? 'servidor aceptó la respuesta.' : 'sin confirmación del servidor.'}`)
@@ -42,8 +41,7 @@ export function createMessageHandler({
       logAck('menu', confirmed)
       return
     }
-    const fromLink = request.command === 'stl'
-    if (fromLink ? !request.link : !request.video) return reply(fromLink ? LINK_HELP : HELP)
+    if (!request.link && !request.video) return reply(HELP)
     if (processing) return reply('Estoy convirtiendo otro video. Intenta de nuevo en un momento.')
 
     const react = (text) => socket.sendMessage(chat, { react: { text, key: message.key } })
@@ -57,7 +55,7 @@ export function createMessageHandler({
         const media = await convert(input)
         return sendSticker(socket, chat, media, seconds, message)
       }
-      const confirmed = fromLink
+      const confirmed = request.link
         ? await withVideoLink(request.link, convertAndSend)
         : await convertAndSend(await downloadStickerVideo(socket, request, message.key, download), request.video.seconds)
       logAck(request.command, confirmed)

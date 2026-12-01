@@ -18,9 +18,9 @@ npm start
 
 1. Escribe tu número con código de país cuando Termux lo pida.
 2. En WhatsApp, abre **Dispositivos vinculados → Vincular un dispositivo → Vincular con número de teléfono** e introduce el código que aparece.
-3. Responde a un video con audio con **`/st`** o escribe **`/st`** en su pie. Se aceptan videos MP4 normales de hasta 64 MB. El bot recorta el centro de la imagen para llenar el cuadrado del sticker.
+3. Responde a un video con audio con **`/stl`** o escribe **`/stl`** en su pie. Se aceptan videos MP4 normales de hasta 64 MB. El bot recorta el centro de la imagen para llenar el cuadrado del sticker.
 
-Envía **`/menu`** para ver la ayuda. El bot reacciona con ⏳ mientras convierte el video, ✅ si WhatsApp acepta el sticker, ⚠️ si no llega la confirmación o ❌ si ocurre un error. También acepta `.st` y `.menu`.
+Envía **`/menu`** para ver la ayuda. El bot reacciona con ⏳ mientras convierte el video, ✅ si WhatsApp acepta el sticker, ⚠️ si no llega la confirmación o ❌ si ocurre un error.
 
 Para convertir un video público de Facebook, Instagram o TikTok, instala `pkg install python-yt-dlp` y usa **`/stl <enlace>`**. También puedes responder al mensaje que contiene el enlace con **`/stl`**. Si un enlace corto no abre, pega el enlace directo al video o reel. El bot descarga los primeros 10 segundos en Termux y usa enlaces que se pueden abrir sin iniciar sesión.
 
@@ -30,7 +30,7 @@ Si WhatsApp rechaza el código por número, prueba **`npm start -- --qr`**. Mues
 
 Si WhatsApp devuelve el código `405`, el bot consulta la versión publicada por WhatsApp Web y vuelve a intentar la conexión con la misma sesión.
 
-Termux muestra si el servidor de WhatsApp aceptó o rechazó las respuestas a `/menu` y `/st`. Si el servidor acepta una respuesta pero no se ve en el grupo, comprueba si otro integrante puede verla. Si no se registra el comando, arranca con `DEBUG=1 npm start`.
+Termux muestra si el servidor de WhatsApp aceptó o rechazó las respuestas a `/menu` y `/stl`. Si el servidor acepta una respuesta pero no se ve en el grupo, comprueba si otro integrante puede verla. Si no se registra el comando, arranca con `DEBUG=1 npm start`.
 
 Ejecuta `npm test` para comprobar el comando y la conversión local. La prueba de conversión usa FFmpeg.
 

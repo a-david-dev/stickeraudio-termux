@@ -26,7 +26,7 @@ export async function downloadStickerVideo(socket, request, key, download) {
     return await fetchVideo(request.video)
   } catch (error) {
     const status = statusOf(error)
-    console.error(`[st] Descarga de WhatsApp falló${status ? ` (HTTP ${status})` : ''}.`)
+    console.error(`[stl] Descarga de WhatsApp falló${status ? ` (HTTP ${status})` : ''}.`)
     const quoted = request.quotedKey
     const canRefresh = !quoted || (quoted.id && (!quoted.remoteJid || quoted.remoteJid === key.remoteJid))
     if ([403, 404, 410].includes(status) && canRefresh) {
@@ -37,15 +37,15 @@ export async function downloadStickerVideo(socket, request, key, download) {
         fromMe: [socket.user?.id, socket.user?.lid].some((id) => id && quoted.participant && areJidsSameUser(id, quoted.participant)),
       } : key
       try {
-        console.log('[st] Solicitando un nuevo enlace del video a WhatsApp.')
+        console.log('[stl] Solicitando un nuevo enlace del video a WhatsApp.')
         const updated = await refreshVideo(socket, { key: sourceKey, message: { videoMessage: { ...request.video } } })
         return await fetchVideo(updated.message.videoMessage)
       } catch (retryError) {
         const retryStatus = statusOf(retryError)
-        console.error(`[st] No se pudo recuperar el video${retryStatus ? ` (código ${retryStatus})` : ''}.`)
+        console.error(`[stl] No se pudo recuperar el video${retryStatus ? ` (código ${retryStatus})` : ''}.`)
       }
     }
-    throw new Error('No pude descargar el video desde WhatsApp. Vuelve a enviarlo y responde con /st.')
+    throw new Error('No pude descargar el video desde WhatsApp. Vuelve a enviarlo y responde con /stl.')
   }
 }
 

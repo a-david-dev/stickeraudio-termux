@@ -23,20 +23,20 @@ export function getCommand(content) {
   const message = unwrapMessage(content)
   const text = message?.conversation ?? message?.extendedTextMessage?.text ?? message?.videoMessage?.caption
   const commandText = text?.trim()
+  if (/^[/.]menu$/i.test(commandText ?? '')) return { command: 'menu' }
+  const stickerCommand = commandText?.match(/^\/stl(?:\s+([\s\S]+))?$/i)
+  if (!stickerCommand) return
+  const command = 'stl'
+  if (stickerCommand[1]) return { command, link: stickerCommand[1] }
+
   const context = message?.extendedTextMessage?.contextInfo
   const quoted = unwrapMessage(context?.quotedMessage)
-  const linkCommand = commandText?.match(/^[/.]stl(?:\s+([\s\S]+))?$/i)
-  if (linkCommand) return {
-    command: 'stl',
-    link: linkCommand[1] ?? quoted?.conversation?.trim() ?? quoted?.extendedTextMessage?.text?.trim(),
-  }
-
-  const command = commandText?.match(/^[/.](st|menu)$/i)?.[1].toLowerCase()
-  if (!command) return
-  if (command === 'menu') return { command }
-
   const video = message.videoMessage ?? quoted?.videoMessage
-  if (!video || video.viewOnce || video.gifPlayback) return { command }
+  if (!video) {
+    const link = quoted?.conversation?.trim() || quoted?.extendedTextMessage?.text?.trim()
+    return { command, link }
+  }
+  if (video.viewOnce || video.gifPlayback) return { command }
   return { command, video, quotedKey: message.videoMessage ? undefined : {
     id: context.stanzaId,
     participant: context.participant,

@@ -35,12 +35,12 @@ test('recent append commands work once, with reactions on the same command', asy
   const command = message('new', {
     deviceSentMessage: { message: {
       extendedTextMessage: {
-        text: '.st',
+        text: '/stl',
         contextInfo: { quotedMessage: { ephemeralMessage: { message: { videoMessage: video } } } },
       },
     } },
   })
-  await handle(socket, { type: 'append', messages: [message('old', { videoMessage: { ...video, caption: '/st' } }, 99), command] })
+  await handle(socket, { type: 'append', messages: [message('old', { videoMessage: { ...video, caption: '/stl' } }, 99), command] })
   await handle(socket, { type: 'notify', messages: [command] })
   assert.deepEqual(actions, ['⏳', 'sticker', '✅'])
   assert.deepEqual(reactionKeys, [command.key, command.key])
@@ -53,19 +53,19 @@ test('/menu lists the sticker command and ignores unrelated messages', async () 
     message('menu', { conversation: '/menu' }),
   ] })
   assert.equal(actions.length, 1)
-  assert.match(actions[0], /\/st.*video/)
+  assert.match(actions[0], /\/stl.*video/)
   assert.match(actions[0], /10 segundos/)
 })
 
 test('a failed send replaces the waiting reaction with an error', async () => {
   const { actions, handle, socket } = fixture(async () => { throw new Error('No se pudo enviar') })
-  await handle(socket, { type: 'notify', messages: [message('fail', { videoMessage: { ...video, caption: '/st' } })] })
+  await handle(socket, { type: 'notify', messages: [message('fail', { videoMessage: { ...video, caption: '/stl' } })] })
   assert.deepEqual(actions, ['⏳', '❌', 'No se pudo enviar'])
 })
 
 test('a missing sticker acknowledgement does not show a success reaction', async () => {
   const { actions, handle, socket } = fixture(async () => false)
-  await handle(socket, { type: 'notify', messages: [message('no-ack', { videoMessage: { ...video, caption: '/st' } })] })
+  await handle(socket, { type: 'notify', messages: [message('no-ack', { videoMessage: { ...video, caption: '/stl' } })] })
   assert.deepEqual(actions, ['⏳', '⚠️'])
 })
 
@@ -87,7 +87,7 @@ test('a rejected download refreshes the quoted video once and uses the new link'
     return { key, message: { videoMessage: refreshed } }
   }
   await handle(socket, { type: 'notify', messages: [message('refresh', {
-    extendedTextMessage: { text: '/st', contextInfo: {
+    extendedTextMessage: { text: '/stl', contextInfo: {
       stanzaId: 'original', participant: '777@lid', quotedMessage: { videoMessage: original },
     } },
   })] })
@@ -102,9 +102,9 @@ test('a video that remains unavailable asks for a resend without exposing the do
     throw Object.assign(new Error('Failed to fetch stream from https://example.test/private'), { output: { statusCode: 403 } })
   })
   socket.updateMediaMessage = async (msg) => msg
-  await handle(socket, { type: 'notify', messages: [message('still-unavailable', { videoMessage: { ...video, caption: '/st' } })] })
+  await handle(socket, { type: 'notify', messages: [message('still-unavailable', { videoMessage: { ...video, caption: '/stl' } })] })
   assert.equal(downloads, 2)
-  assert.deepEqual(actions, ['⏳', '❌', 'No pude descargar el video desde WhatsApp. Vuelve a enviarlo y responde con /st.'])
+  assert.deepEqual(actions, ['⏳', '❌', 'No pude descargar el video desde WhatsApp. Vuelve a enviarlo y responde con /stl.'])
 })
 
 test('/stl converts a Facebook or Instagram link from the command or its quoted message', async () => {
@@ -122,7 +122,7 @@ test('/stl converts a Facebook or Instagram link from the command or its quoted 
   ] })
   await handle(socket, { type: 'notify', messages: [
     message('facebook-2', { extendedTextMessage: {
-      text: '.stl',
+      text: '/stl',
       contextInfo: { quotedMessage: { conversation: instagram } },
     } }),
   ] })
