@@ -35,6 +35,7 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
     assert.ok(webp.length <= 500 * 1024)
     let durationMs = 0
     let canvas
+    let credit
     for (let offset = 12; offset + 8 <= webp.length;) {
       const length = webp.readUInt32LE(offset + 4)
       const chunk = webp.toString('ascii', offset, offset + 4)
@@ -44,9 +45,14 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
       if (chunk === 'ANMF') {
         durationMs += webp.readUIntLE(offset + 20, 3)
       }
+      if (chunk === 'EXIF') {
+        credit = JSON.parse(webp.toString('utf8', offset + 30, offset + 8 + length))
+      }
       offset += 8 + length + (length % 2)
     }
     assert.deepEqual(canvas, [512, 512])
+    assert.equal(credit?.['sticker-pack-name'], 'StickerAudio')
+    assert.equal(credit?.['sticker-pack-publisher'], 'Hecho con StickerAudio')
     assert.ok(durationMs >= 9900 && durationMs <= 10100, `WebP duration: ${durationMs} ms`)
     assert.equal(ogg.toString('ascii', 0, 4), 'OggS')
     assert.ok(ogg.includes(Buffer.from('OpusHead')))

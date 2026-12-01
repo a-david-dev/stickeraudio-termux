@@ -1,16 +1,35 @@
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { createWriteStream } from 'node:fs'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { pipeline } from 'node:stream/promises'
 import { promisify } from 'node:util'
+import WebP from 'node-webpmux'
 
 const exec = promisify(execFile)
 const MAX_SECONDS = 10
 const MAX_VIDEO_BYTES = 64 * 1024 * 1024
 const MAX_WEBP_BYTES = 500 * 1024
 export const STICKER_SIZE = 512
+
+async function creditSticker(webp) {
+  const name = (process.env.STICKER_PACK_NAME?.trim() || 'StickerAudio').slice(0, 128)
+  const author = (process.env.STICKER_AUTHOR?.trim() || 'Hecho con StickerAudio').slice(0, 128)
+  const id = createHash('sha256').update(JSON.stringify([name, author])).digest('hex').slice(0, 16)
+  const fields = Buffer.from(JSON.stringify({
+    'sticker-pack-id': `stickeraudio-${id}`,
+    'sticker-pack-name': name,
+    'sticker-pack-publisher': author,
+  }), 'utf8')
+  const header = Buffer.from('49492a00080000000100415707000000000016000000', 'hex')
+  header.writeUInt32LE(fields.length, 14)
+  const sticker = new WebP.Image()
+  await sticker.load(webp)
+  sticker.exif = Buffer.concat([header, fields])
+  return sticker.save(null)
+}
 
 function unwrapMessage(content) {
   while (content?.ephemeralMessage?.message || content?.deviceSentMessage?.message) {
@@ -82,9 +101,9 @@ export async function convertVideo(source) {
       ].join(',')
       await exec('ffmpeg', [...common, '-map', '0:v:0', '-an', '-vf', filter,
         '-c:v', 'libwebp_anim', '-quality', String(quality), '-loop', '0', sticker], options)
-      if ((await stat(sticker)).size <= MAX_WEBP_BYTES) {
-        return { webp: await readFile(sticker), ogg: await readFile(audio) }
-      }
+      if ((await stat(sticker)).size > MAX_WEBP_BYTES) continue
+      const webp = await creditSticker(await readFile(sticker))
+      if (webp.length <= MAX_WEBP_BYTES) return { webp, ogg: await readFile(audio) }
     }
     throw new Error('El sticker supera 500 KB. Prueba con un video más corto.')
   } finally {
