@@ -55,6 +55,7 @@ test('/menu lists the sticker command and ignores unrelated messages', async () 
   assert.equal(actions.length, 1)
   assert.match(actions[0], /\/stl.*video/)
   assert.match(actions[0], /10 segundos/)
+  assert.doesNotMatch(actions[0], /\/musica/)
 })
 
 test('a failed send replaces the waiting reaction with an error', async () => {
@@ -137,44 +138,20 @@ test('/stl without a link shows usage', async () => {
   assert.match(actions[0], /Facebook/)
 })
 
-test('/musica uploads MP3 as WhatsApp audio before waiting for acknowledgement', async () => {
-  const uploads = []
-  const audioLinks = []
-  const steps = []
-  const link = 'https://youtu.be/BaW_jenozKc'
+test('/musica is paused and leaves the downloader untouched', async () => {
+  const replies = []
+  let downloads = 0
   const socket = {
-    user: { id: '123@s.whatsapp.net' },
-    async waitForMessage(id) {
-      steps.push('esperando confirmación')
-      return { tag: 'ack', attrs: { class: 'message', id } }
-    },
-    async waUploadToServer(_path, options) {
-      steps.push(options.mediaType)
-      return { mediaUrl: 'https://mmg.whatsapp.net/sample', directPath: '/sample' }
-    },
-    async relayMessage(chat, payload) {
-      assert.equal(chat, '123@g.us')
-      uploads.push(payload.audioMessage)
-    },
-    async sendMessage(_chat, payload) {
-      steps.push(payload.react?.text ?? payload.text ?? 'documento')
-    },
+    async sendMessage(_chat, payload) { replies.push(payload) },
   }
   const handler = createMessageHandler({
-    withMusicAudio: async (url, consume) => {
-      audioLinks.push(url)
-      return consume(Buffer.from('mp3'))
-    },
-    withVideoLink: async () => assert.fail('music should not use the sticker clip'),
+    withMusicAudio: async () => { downloads++ },
   })
-  await handler(socket, { type: 'notify', messages: [message('audio-1', { conversation: `/musica ${link}` })] })
-  await handler(socket, { type: 'notify', messages: [message('audio-2', {
-    extendedTextMessage: { text: '/musica', contextInfo: { quotedMessage: { conversation: link } } },
-  })] })
-  assert.deepEqual(audioLinks, [link, link])
-  assert.deepEqual(steps, ['⏳', 'audio', 'esperando confirmación', '✅', '⏳', 'audio', 'esperando confirmación', '✅'])
-  assert.deepEqual(uploads.map(({ mimetype, ptt, contextInfo }) => [mimetype, ptt, contextInfo.stanzaId]), [
-    ['audio/mpeg', false, 'audio-1'],
-    ['audio/mpeg', false, 'audio-2'],
-  ])
+  await handler(socket, { type: 'notify', messages: [
+    message('audio-1', { conversation: '/musica https://youtu.be/BaW_jenozKc' }),
+    message('audio-2', { conversation: '/musica' }),
+  ] })
+  assert.equal(downloads, 0)
+  assert.equal(replies.length, 2)
+  for (const reply of replies) assert.match(reply.text, /pausada/)
 })

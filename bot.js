@@ -4,8 +4,14 @@ import { convertVideo, getCommand } from './sticker.js'
 import { downloadStickerVideo, sendMusicAudio, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
 const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>.'
+const MUSIC_ENABLED = false
 const MUSIC_HELP = 'Escribe /musica <enlace> o responde con /musica a un enlace público de YouTube, Facebook, Instagram o TikTok.'
-const MENU = '🎬 *StickerAudio*\n\n*/stl* — Crea un sticker con los primeros 10 segundos de un video de WhatsApp o de un enlace público de Facebook, Instagram o TikTok.\n*/musica <enlace>* — Envía un MP3 de un video público de YouTube, Facebook, Instagram o TikTok. También puedes responder a un enlace con /musica.\n\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
+const MENU = [
+  '🎬 *StickerAudio*\n',
+  '*/stl* — Crea un sticker con los primeros 10 segundos de un video de WhatsApp o de un enlace público de Facebook, Instagram o TikTok.',
+  ...(MUSIC_ENABLED ? ['*/musica <enlace>* — Envía un MP3.'] : []),
+  '\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error',
+].join('\n')
 
 function logAck(command, confirmed) {
   console.log(`[WhatsApp] /${command}: ${confirmed ? 'servidor aceptó la respuesta.' : 'sin confirmación del servidor.'}`)
@@ -44,6 +50,7 @@ export function createMessageHandler({
       return
     }
     const music = request.command === 'musica'
+    if (music && !MUSIC_ENABLED) return reply('La descarga de música está pausada por ahora.')
     if (!request.link && !request.video) return reply(music ? MUSIC_HELP : HELP)
     if (processing) return reply('Estoy convirtiendo otro archivo. Intenta de nuevo en un momento.')
 
