@@ -1,6 +1,9 @@
 import { rename } from 'node:fs/promises'
 import { useMultiFileAuthState } from '@whiskeysockets/baileys'
 
+// NaufraBot Web mode uses "Chrome", the exact name Baileys recognizes.
+export const LINK_BROWSER = ['Ubuntu', 'Chrome', '120.0.0']
+
 export function hasLinkedDevice(creds) {
   // Baileys writes me.id before validating the phone pairing code.
   // The signed account appears only after WhatsApp completes pairing.

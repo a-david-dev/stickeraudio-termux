@@ -1,14 +1,13 @@
 import { createInterface } from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
 import makeWASocket, {
-  Browsers,
   DEFAULT_CONNECTION_CONFIG,
   DisconnectReason,
   makeCacheableSignalKeyStore,
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import qrcode from 'qrcode-terminal'
-import { hasLinkedDevice, loadSession } from './auth-session.js'
+import { hasLinkedDevice, LINK_BROWSER, loadSession } from './auth-session.js'
 import { createMessageHandler } from './bot.js'
 import { findReplacementVersion } from './connection-version.js'
 import { enableSoundStickerEncoding } from './whatsapp.js'
@@ -40,7 +39,7 @@ function connect() {
   const socket = makeWASocket({
     version,
     auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
-    browser: Browsers.macOS('Google Chrome'),
+    browser: LINK_BROWSER,
     logger,
     markOnlineOnConnect: false,
     syncFullHistory: false,
@@ -64,7 +63,7 @@ function connect() {
       requestedCode = true
       try {
         const code = await socket.requestPairingCode(phoneNumber)
-        console.log('Código de vinculación:', code)
+        console.log(`\nCódigo de vinculación: ${code}\n`)
         console.log('En WhatsApp, abre Dispositivos vinculados y elige vincular con número.')
       } catch (error) {
         stopping = true

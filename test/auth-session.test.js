@@ -38,3 +38,10 @@ test('the bot backs up unconfirmed credentials and retains a completed session',
     await rm(root, { recursive: true, force: true })
   }
 })
+
+test('pairing advertises the same Chrome companion profile as NaufraBot Web mode', async () => {
+  const { LINK_BROWSER } = await import('../auth-session.js')
+  const { getCompanionPlatformId } = await import('@whiskeysockets/baileys')
+  assert.deepEqual(LINK_BROWSER, ['Ubuntu', 'Chrome', '120.0.0'])
+  assert.equal(getCompanionPlatformId(LINK_BROWSER), '1')
+})
