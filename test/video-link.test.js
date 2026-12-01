@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseVideoLink, resolveVideoLink } from '../video-link.js'
+import { parseVideoLink, parseYouTubeLink, resolveVideoLink, withMusicAudio } from '../video-link.js'
 
 test('direct Facebook links are normalized and non-video URLs are rejected', () => {
   assert.deepEqual(parseVideoLink('https://m.facebook.com/watch/?v=123&ref=share'), { url: 'https://www.facebook.com/watch/?v=123' })
@@ -64,4 +64,21 @@ test('TikTok direct and shared links resolve to the approved video page', async 
 
   await assert.rejects(resolveVideoLink('https://vm.tiktok.com/Z123/', async () =>
     new Response(null, { status: 302, headers: { location: 'https://www.instagram.com/reel/ABC/' } })), /No pude descargar/)
+})
+
+test('music accepts only a single canonical YouTube video, while stickers still reject YouTube', async () => {
+  const id = 'BaW_jenozKc'
+  const canonical = `https://www.youtube.com/watch?v=${id}`
+  for (const url of [
+    `https://youtu.be/${id}?si=test`, `https://music.youtube.com/watch?v=${id}&list=RDtest`,
+    `https://www.youtube.com/shorts/${id}`, `https://www.youtube.com/live/${id}`,
+  ]) {
+    assert.equal(parseYouTubeLink(url), canonical)
+    assert.equal(parseVideoLink(url), undefined)
+  }
+  for (const url of [
+    'https://www.youtube.com/playlist?list=test', `https://www.youtube.com.evil.test/watch?v=${id}`,
+    `https://user@www.youtube.com/watch?v=${id}`, `http://www.youtube.com/watch?v=${id}`,
+  ]) assert.equal(parseYouTubeLink(url), undefined)
+  await assert.rejects(withMusicAudio('https://example.test/music', () => {}), /\/musica.*YouTube/)
 })

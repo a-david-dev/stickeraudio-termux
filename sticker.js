@@ -24,15 +24,15 @@ export function getCommand(content) {
   const text = message?.conversation ?? message?.extendedTextMessage?.text ?? message?.videoMessage?.caption
   const commandText = text?.trim()
   if (/^[/.]menu$/i.test(commandText ?? '')) return { command: 'menu' }
-  const stickerCommand = commandText?.match(/^\/stl(?:\s+([\s\S]+))?$/i)
-  if (!stickerCommand) return
-  const command = 'stl'
-  if (stickerCommand[1]) return { command, link: stickerCommand[1] }
+  const match = commandText?.match(/^\/(stl|musica)(?:\s+([\s\S]+))?$/i)
+  if (!match) return
+  const command = match[1].toLowerCase()
+  if (match[2]) return { command, link: match[2] }
 
   const context = message?.extendedTextMessage?.contextInfo
   const quoted = unwrapMessage(context?.quotedMessage)
   const video = message.videoMessage ?? quoted?.videoMessage
-  if (!video) {
+  if (command === 'musica' || !video) {
     const link = quoted?.conversation?.trim() || quoted?.extendedTextMessage?.text?.trim()
     return { command, link }
   }

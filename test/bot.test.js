@@ -136,3 +136,33 @@ test('/stl without a link shows usage', async () => {
   assert.equal(actions.length, 1)
   assert.match(actions[0], /Facebook/)
 })
+
+test('/musica sends an MP3 from a pasted or quoted link and confirms the upload', async () => {
+  const uploads = []
+  const audioLinks = []
+  const reactions = []
+  const link = 'https://youtu.be/BaW_jenozKc'
+  const socket = {
+    async waitForMessage(id) { return { tag: 'ack', attrs: { class: 'message', id } } },
+    async sendMessage(_chat, payload) {
+      if (payload.react) reactions.push(payload.react.text)
+      else uploads.push(payload)
+    },
+  }
+  const handler = createMessageHandler({
+    withMusicAudio: async (url, consume) => {
+      audioLinks.push(url)
+      return consume(Buffer.from('mp3'))
+    },
+    withVideoLink: async () => assert.fail('music should not use the sticker clip'),
+  })
+  await handler(socket, { type: 'notify', messages: [message('audio-1', { conversation: `/musica ${link}` })] })
+  await handler(socket, { type: 'notify', messages: [message('audio-2', {
+    extendedTextMessage: { text: '/musica', contextInfo: { quotedMessage: { conversation: link } } },
+  })] })
+  assert.deepEqual(audioLinks, [link, link])
+  assert.deepEqual(reactions, ['⏳', '✅', '⏳', '✅'])
+  assert.deepEqual(uploads, Array.from({ length: 2 }, () => ({
+    document: Buffer.from('mp3'), mimetype: 'audio/mpeg', fileName: 'musica.mp3',
+  })))
+})

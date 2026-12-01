@@ -1,10 +1,11 @@
 import { downloadContentFromMessage } from '@whiskeysockets/baileys'
-import { withVideoLink as openVideoLink } from './video-link.js'
+import { withMusicAudio as openMusicAudio, withVideoLink as openVideoLink } from './video-link.js'
 import { convertVideo, getCommand } from './sticker.js'
 import { downloadStickerVideo, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
 const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>.'
-const MENU = '🎬 *StickerAudio*\n\n*/stl* — Responde a un video con audio o escribe /stl como pie del video.\n*/stl <enlace>* — Pega un enlace público de Facebook, Instagram o TikTok, o responde a ese enlace con /stl.\n\nUso los primeros 10 segundos.\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
+const MUSIC_HELP = 'Escribe /musica <enlace> o responde con /musica a un enlace público de YouTube, Facebook, Instagram o TikTok.'
+const MENU = '🎬 *StickerAudio*\n\n*/stl* — Crea un sticker con los primeros 10 segundos de un video de WhatsApp o de un enlace público de Facebook, Instagram o TikTok.\n*/musica <enlace>* — Envía un MP3 de un video público de YouTube, Facebook, Instagram o TikTok. También puedes responder a un enlace con /musica.\n\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error'
 
 function logAck(command, confirmed) {
   console.log(`[WhatsApp] /${command}: ${confirmed ? 'servidor aceptó la respuesta.' : 'sin confirmación del servidor.'}`)
@@ -14,6 +15,7 @@ export function createMessageHandler({
   startedAt = Math.floor(Date.now() / 1000),
   download = downloadContentFromMessage,
   withVideoLink = openVideoLink,
+  withMusicAudio = openMusicAudio,
   convert = convertVideo,
   sendSticker = sendSoundSticker,
 } = {}) {
@@ -41,8 +43,9 @@ export function createMessageHandler({
       logAck('menu', confirmed)
       return
     }
-    if (!request.link && !request.video) return reply(HELP)
-    if (processing) return reply('Estoy convirtiendo otro video. Intenta de nuevo en un momento.')
+    const music = request.command === 'musica'
+    if (!request.link && !request.video) return reply(music ? MUSIC_HELP : HELP)
+    if (processing) return reply('Estoy convirtiendo otro archivo. Intenta de nuevo en un momento.')
 
     const react = (text) => socket.sendMessage(chat, { react: { text, key: message.key } })
       .catch((error) => console.error('[reacción]', error.message))
@@ -50,7 +53,18 @@ export function createMessageHandler({
     processing = true
     try {
       await react('⏳')
-      console.log(`[${request.command}] Descargando el video y convirtiendo hasta 10 segundos.`)
+      if (music) {
+        console.log('[musica] Descargando y convirtiendo a MP3.')
+        const confirmed = await withMusicAudio(request.link, (document) => sendWithAck(
+          socket, (messageId) => socket.sendMessage(chat, {
+            document, mimetype: 'audio/mpeg', fileName: 'musica.mp3',
+          }, { messageId, quoted: message })
+        ))
+        logAck(request.command, confirmed)
+        await react(confirmed ? '✅' : '⚠️')
+        return
+      }
+      console.log('[stl] Descargando el video y convirtiendo hasta 10 segundos.')
       async function convertAndSend(input, seconds) {
         const media = await convert(input)
         return sendSticker(socket, chat, media, seconds, message)
@@ -61,7 +75,7 @@ export function createMessageHandler({
       logAck(request.command, confirmed)
       await react(confirmed ? '✅' : '⚠️')
     } catch (error) {
-      console.error(`[${request.command}] No se pudo crear o enviar el sticker:`, error.message)
+      console.error(`[${request.command}] No se pudo crear o enviar el archivo:`, error.message)
       await react('❌')
       const help = error.code === 'ENOENT'
         ? 'Instala FFmpeg en Termux con pkg install ffmpeg.'

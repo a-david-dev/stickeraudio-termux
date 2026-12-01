@@ -24,6 +24,8 @@ Envía **`/menu`** para ver la ayuda. El bot reacciona con ⏳ mientras conviert
 
 Para convertir un video público de Facebook, Instagram o TikTok, instala `pkg install python-yt-dlp` y usa **`/stl <enlace>`**. También puedes responder al mensaje que contiene el enlace con **`/stl`**. Si un enlace corto no abre, pega el enlace directo al video o reel. El bot descarga los primeros 10 segundos en Termux y usa enlaces que se pueden abrir sin iniciar sesión.
 
+Para recibir un MP3, usa **`/musica <enlace>`** o responde con **`/musica`** al mensaje que contiene un enlace público de YouTube, Facebook, Instagram o TikTok. El MP3 se envía como archivo al mismo chat, con un límite de 15 MB. Para YouTube, instala también `pkg install yt-dlp-ejs`.
+
 Funciona mientras Termux está abierto y tiene internet. Guarda la carpeta `session/` en privado. Si WhatsApp cierra la sesión, puedes mover esa carpeta y volver a vincular el bot.
 
 Si WhatsApp rechaza el código por número, prueba **`npm start -- --qr`**. Muestra el QR de Termux en otra pantalla y escanéalo con **WhatsApp → Dispositivos vinculados → Vincular un dispositivo**. Al arrancar, el bot guarda como respaldo los intentos antiguos que quedaron sin confirmar y conserva las sesiones vinculadas.

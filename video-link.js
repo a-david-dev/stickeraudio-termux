@@ -1,8 +1,8 @@
 import { execFile } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { mkdtemp, rm, stat } from 'node:fs/promises'
+import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
-import { join } from 'node:path'
+import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
 
 const exec = promisify(execFile)
@@ -16,13 +16,34 @@ const extractors = {
 }
 const LINK_HELP = 'Envía un enlace público a un video de Facebook, Instagram o TikTok con /stl.'
 const DOWNLOAD_ERROR = 'No pude descargar ese video público. Prueba con el enlace directo al video o al reel.'
+const MUSIC_HELP = 'Escribe /musica y un enlace público de YouTube, Facebook, Instagram o TikTok.'
+const MUSIC_ERROR = 'No pude descargar el audio desde ese enlace. Prueba con un video público que tenga sonido.'
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024
 
-export function parseVideoLink(link) {
+function secureUrl(link) {
   if (!link || /\s/.test(link)) return
   let url
   try { url = new URL(link) } catch { return }
   if (url.protocol !== 'https:' || url.username || url.password || url.port) return
+  return url
+}
 
+export function parseYouTubeLink(link) {
+  const url = secureUrl(link)
+  if (!url) return
+  const path = url.pathname.replace(/\/$/, '')
+  let id
+  if (url.hostname === 'youtu.be') {
+    id = path.slice(1)
+  } else if (['youtube.com', 'www.youtube.com', 'm.youtube.com', 'music.youtube.com'].includes(url.hostname)) {
+    id = path === '/watch' ? url.searchParams.get('v') : path.match(/^\/(?:shorts|live)\/([\w-]+)$/)?.[1]
+  }
+  if (/^[\w-]{11}$/.test(id ?? '')) return `https://www.youtube.com/watch?v=${id}`
+}
+
+export function parseVideoLink(link) {
+  const url = secureUrl(link)
+  if (!url) return
   const path = url.pathname.replace(/\/$/, '')
   if (tiktokHosts.has(url.hostname)) {
     const shortHost = url.hostname === 'vm.tiktok.com' || url.hostname === 'vt.tiktok.com'
@@ -77,6 +98,22 @@ export async function resolveVideoLink(link, request = fetch) {
   return parsed.url
 }
 
+async function runDownloader(url, extractor, args, downloadError) {
+  try {
+    return await exec('yt-dlp', [
+      '--ignore-config', '--no-plugin-dirs', '--no-playlist', '--playlist-items', '1',
+      '--use-extractors', extractor, '--socket-timeout', '15', '--retries', '1',
+      ...args, '--', url,
+    ], { timeout: 90_000 })
+  } catch (error) {
+    if (error.code === 'ENOENT') throw new Error('Instala yt-dlp en Termux con pkg install python-yt-dlp.')
+    if (extractor === 'youtube' && /HTTP Error 429|Sign in to confirm/i.test(error.stderr ?? '')) {
+      throw new Error('YouTube limitó la descarga o pidió iniciar sesión. Prueba más tarde o con otro enlace público.')
+    }
+    throw new Error(downloadError)
+  }
+}
+
 export async function withVideoLink(link, consume) {
   let url
   try {
@@ -88,25 +125,51 @@ export async function withVideoLink(link, consume) {
   const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-link-'))
   try {
     const output = join(directory, 'video.mp4')
-    let duration
-    try {
-      const { stdout } = await exec('yt-dlp', [
-        '--ignore-config', '--no-plugin-dirs', '--no-playlist', '--playlist-items', '1',
-        '--use-extractors', extractors[new URL(url).hostname],
-        '--socket-timeout', '15', '--retries', '1', '--max-filesize', '64M',
-        '--download-sections', '*0-10',
-        '--format', 'b[ext=mp4][height<=720]/bv[ext=mp4][height<=720]+ba[ext=m4a]/b[ext=mp4]',
-        '--merge-output-format', 'mp4',
-        '--output', join(directory, 'video.%(ext)s'),
-        '--print', 'after_move:%(duration)s', '--', url,
-      ], { timeout: 90_000 })
-      duration = Number(stdout.trim())
-    } catch (error) {
-      if (error.code === 'ENOENT') throw new Error('Instala yt-dlp en Termux con pkg install python-yt-dlp.')
-      throw new Error(DOWNLOAD_ERROR)
-    }
+    const { stdout } = await runDownloader(url, extractors[new URL(url).hostname], [
+      '--max-filesize', '64M', '--download-sections', '*0-10',
+      '--format', 'b[ext=mp4][height<=720]/bv[ext=mp4][height<=720]+ba[ext=m4a]/b[ext=mp4]',
+      '--merge-output-format', 'mp4',
+      '--output', join(directory, 'video.%(ext)s'),
+      '--print', 'after_move:%(duration)s',
+    ], DOWNLOAD_ERROR)
     if ((await stat(output).catch(() => null))?.isFile() !== true) throw new Error(DOWNLOAD_ERROR)
-    return await consume(createReadStream(output), duration)
+    return await consume(createReadStream(output), Number(stdout.trim()))
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+export async function withMusicAudio(link, consume) {
+  const youtube = parseYouTubeLink(link)
+  if (!youtube && !parseVideoLink(link)) throw new Error(MUSIC_HELP)
+  const url = youtube ?? await resolveVideoLink(link)
+  const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-music-'))
+  try {
+    const extractor = youtube ? 'youtube' : extractors[new URL(url).hostname]
+    const runtimeOptions = youtube ? ['--js-runtimes', `node:${process.execPath}`] : []
+    const { stdout } = await runDownloader(url, extractor, [
+      ...runtimeOptions,
+      '--fixup', 'never', '--max-filesize', '32M', '--match-filters', '!is_live',
+      '--format', 'bestaudio[ext=m4a]/bestaudio[ext=webm]/best[ext=mp4]',
+      '--output', join(directory, 'source.%(ext)s'),
+      '--print', 'after_move:%(filepath)s',
+    ], MUSIC_ERROR)
+    const input = stdout.trim()
+    if (dirname(input) !== directory || !/^source\.(m4a|webm|mp4)$/.test(basename(input))) throw new Error(MUSIC_ERROR)
+    const source = await stat(input).catch(() => null)
+    if (!source?.isFile()) throw new Error(MUSIC_ERROR)
+    if (source.size > 32 * 1024 * 1024) throw new Error('El audio de origen excede el tamaño máximo de descarga.')
+
+    const output = join(directory, 'musica.mp3')
+    try {
+      await exec('ffmpeg', ['-nostdin', '-v', 'error', '-i', input, '-map', '0:a:0',
+        '-vn', '-c:a', 'libmp3lame', '-b:a', '128k', '-fs', String(MAX_AUDIO_BYTES), output], { timeout: 90_000 })
+    } catch (error) {
+      if (error.code === 'ENOENT') throw error
+      throw new Error('No pude convertir el archivo a MP3. Prueba con un video que tenga sonido.')
+    }
+    if ((await stat(output)).size >= MAX_AUDIO_BYTES) throw new Error('El MP3 supera 15 MB. Prueba con un video más corto.')
+    return await consume(await readFile(output))
   } finally {
     await rm(directory, { recursive: true, force: true })
   }
