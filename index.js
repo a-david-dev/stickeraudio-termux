@@ -2,12 +2,14 @@ import { createInterface } from 'node:readline/promises'
 import { stdin, stdout } from 'node:process'
 import makeWASocket, {
   Browsers,
+  DEFAULT_CONNECTION_CONFIG,
   DisconnectReason,
   makeCacheableSignalKeyStore,
   useMultiFileAuthState,
 } from '@whiskeysockets/baileys'
 import pino from 'pino'
 import { createMessageHandler } from './bot.js'
+import { findReplacementVersion } from './connection-version.js'
 import { enableSoundStickerEncoding } from './whatsapp.js'
 
 const logger = pino({ level: 'silent' })
@@ -30,9 +32,11 @@ if (!state.creds.registered) {
 }
 
 const handleMessages = createMessageHandler()
+let version = DEFAULT_CONNECTION_CONFIG.version
 
 function connect() {
   const socket = makeWASocket({
+    version,
     auth: { creds: state.creds, keys: makeCacheableSignalKeyStore(state.keys, logger) },
     browser: Browsers.macOS('Google Chrome'),
     logger,
@@ -72,8 +76,20 @@ function connect() {
       return
     }
 
+    let retryDelay = 2_500
+    if (code === 405) {
+      console.log('WhatsApp devolvió 405. Consultando la versión de WhatsApp Web…')
+      const replacement = await findReplacementVersion(version)
+      if (replacement) {
+        version = replacement
+        console.log(`Probando la conexión con WhatsApp Web ${version.join('.')}.`)
+      } else {
+        retryDelay = 60_000
+        console.log('No hay otra versión disponible. Próximo intento en 60 segundos.')
+      }
+    }
     console.log(`Reconectando a WhatsApp… (código: ${code ?? 'desconocido'})`)
-    setTimeout(connect, 2_500)
+    setTimeout(connect, retryDelay)
   })
 
   socket.ev.on('messages.upsert', (update) => void handleMessages(socket, update))

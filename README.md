@@ -26,6 +26,8 @@ Para convertir un video público de Facebook, Instagram o TikTok, instala `pkg i
 
 Funciona mientras Termux está abierto y tiene internet. Guarda la carpeta `session/` en privado. Si WhatsApp cierra la sesión, puedes mover esa carpeta y volver a vincular el bot.
 
+Si WhatsApp devuelve el código `405`, el bot consulta la versión publicada por WhatsApp Web y vuelve a intentar la conexión con la misma sesión.
+
 Termux muestra si el servidor de WhatsApp aceptó o rechazó las respuestas a `/menu` y `/st`. Si el servidor acepta una respuesta pero no se ve en el grupo, comprueba si otro integrante puede verla. Si no se registra el comando, arranca con `DEBUG=1 npm start`.
 
 Ejecuta `npm test` para comprobar el comando y la conversión local. La prueba de conversión usa FFmpeg.
