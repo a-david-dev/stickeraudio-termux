@@ -7,7 +7,7 @@ function message(id, content, timestamp = 103) {
   return { key: { remoteJid: '123@g.us', id, fromMe: true }, message: content, messageTimestamp: timestamp }
 }
 
-function fixture(sendSticker, download = async () => null, withVideoLink) {
+function fixture(sendSticker, download = async () => null, withVideoLink, waitAfterSticker = async () => {}) {
   const actions = []
   const reactionKeys = []
   const socket = {
@@ -26,6 +26,7 @@ function fixture(sendSticker, download = async () => null, withVideoLink) {
     withVideoLink,
     convert: async () => null,
     sendSticker: sendSticker ?? (async () => { actions.push('sticker'); return true }),
+    waitAfterSticker,
   })
   return { actions, reactionKeys, socket, handle }
 }
@@ -62,6 +63,76 @@ test('a failed send replaces the waiting reaction with an error', async () => {
   const { actions, handle, socket } = fixture(async () => { throw new Error('No se pudo enviar') })
   await handle(socket, { type: 'notify', messages: [message('fail', { videoMessage: { ...video, caption: '/stl' } })] })
   assert.deepEqual(actions, ['⏳', '❌', 'No se pudo enviar'])
+})
+
+test('sticker requests wait in arrival order across chats and continue after a failure', async () => {
+  const firstStarted = Promise.withResolvers()
+  const releaseFirst = Promise.withResolvers()
+  const uploads = []
+  const { actions, handle, socket } = fixture(async (_socket, _chat, _media, _seconds, command) => {
+    uploads.push(command.key.id)
+    if (command.key.id === 'first') {
+      firstStarted.resolve()
+      await releaseFirst.promise
+      throw new Error('Falló el primero')
+    }
+    return true
+  })
+  const sticker = (id) => message(id, { videoMessage: { ...video, caption: '/stl' } })
+  const first = handle(socket, { type: 'notify', messages: [sticker('first')] })
+  await firstStarted.promise
+  const second = sticker('second')
+  second.key.remoteJid = '456@g.us'
+  const rest = handle(socket, { type: 'notify', messages: [second, second, sticker('third')] })
+  try {
+    assert.deepEqual(uploads, ['first'])
+    assert.deepEqual(actions, ['⏳', '⏳', '⏳'])
+  } finally {
+    releaseFirst.resolve()
+    await Promise.all([first, rest])
+  }
+  assert.deepEqual(uploads, ['first', 'second', 'third'])
+  assert.deepEqual(actions.slice(3), ['❌', 'Falló el primero', '✅', '✅'])
+})
+
+test('the queue accepts ten waiting stickers and reports when it is full', async () => {
+  const release = Promise.withResolvers()
+  const { actions, handle, socket } = fixture(async () => { await release.promise; return true })
+  const sticker = (id) => message(id, { videoMessage: { ...video, caption: '/stl' } })
+  const requests = Array.from({ length: 12 }, (_, index) => sticker(`request-${index}`))
+  const handled = handle(socket, { type: 'notify', messages: requests })
+  try {
+    assert.equal(actions.filter((action) => action === '⏳').length, 11)
+    assert.match(actions.at(-1), /cola.*llena/i)
+  } finally {
+    release.resolve()
+    await handled
+  }
+  assert.equal(actions.filter((action) => action === '✅').length, 11)
+})
+
+test('the queue waits a minute after each sent sticker and reacts immediately', async () => {
+  const finishPause = Promise.withResolvers()
+  const pauses = []
+  let downloads = 0
+  const { actions, handle, socket } = fixture(undefined, async () => { downloads++ }, undefined, (ms) => {
+    pauses.push(ms)
+    return finishPause.promise
+  })
+  const requests = ['first', 'second'].map((id) => message(id, { videoMessage: { ...video, caption: '/stl' } }))
+  const handled = handle(socket, { type: 'notify', messages: requests })
+  try {
+    await new Promise((resolve) => setImmediate(resolve))
+    assert.deepEqual(pauses, [60_000])
+    assert.equal(downloads, 1)
+    assert.deepEqual(actions, ['⏳', '⏳', 'sticker', '✅'])
+  } finally {
+    finishPause.resolve()
+    await handled
+  }
+  assert.equal(downloads, 2)
+  assert.deepEqual(pauses, [60_000, 60_000])
+  assert.deepEqual(actions.slice(-2), ['sticker', '✅'])
 })
 
 test('a missing sticker acknowledgement does not show a success reaction', async () => {

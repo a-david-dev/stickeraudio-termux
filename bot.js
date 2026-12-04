@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises'
 import { downloadContentFromMessage } from '@whiskeysockets/baileys'
 import { withMusicAudio as openMusicAudio, withVideoLink as openVideoLink } from './video-link.js'
 import { convertVideo, getCommand } from './sticker.js'
@@ -6,11 +7,14 @@ import { downloadStickerVideo, sendMusicAudio, sendSoundSticker, sendWithAck } f
 const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>.'
 const MUSIC_ENABLED = false
 const MUSIC_HELP = 'Escribe /musica <enlace> o responde con /musica a un enlace público de YouTube, Facebook, Instagram o TikTok.'
+const MAX_WAITING = 10
+const STICKER_PAUSE_MS = 60_000
 const MENU = [
   '🎬 *StickerAudio*\n',
   '*/stl* — Crea un sticker con los primeros 10 segundos de un video de WhatsApp o de un enlace público de Facebook, Instagram o TikTok.',
+  'Después de enviar un sticker, el bot espera 1 minuto antes de procesar el siguiente.',
   ...(MUSIC_ENABLED ? ['*/musica <enlace>* — Envía un MP3.'] : []),
-  '\n⏳ Convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error',
+  '\n⏳ En espera o convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error',
 ].join('\n')
 
 function logAck(command, confirmed) {
@@ -24,9 +28,11 @@ export function createMessageHandler({
   withMusicAudio = openMusicAudio,
   convert = convertVideo,
   sendSticker = sendSoundSticker,
+  waitAfterSticker = sleep,
 } = {}) {
   const seen = new Set()
-  let processing = false
+  let lastTurn = Promise.resolve()
+  let pending = 0
 
   async function handleMessage(socket, message, type) {
     const chat = message.key?.remoteJid
@@ -52,14 +58,24 @@ export function createMessageHandler({
     const music = request.command === 'musica'
     if (music && !MUSIC_ENABLED) return reply('La descarga de música está pausada por ahora.')
     if (!request.link && !request.video) return reply(music ? MUSIC_HELP : HELP)
-    if (processing) return reply('Estoy convirtiendo otro archivo. Intenta de nuevo en un momento.')
+    if (pending >= MAX_WAITING + 1) return reply('La cola está llena. Intenta de nuevo en un momento.')
 
-    const react = (text) => socket.sendMessage(chat, { react: { text, key: message.key } })
-      .catch((error) => console.error('[reacción]', error.message))
+    const react = async (text) => {
+      try {
+        await socket.sendMessage(chat, { react: { text, key: message.key } })
+      } catch (error) {
+        console.error('[reacción]', error.message)
+      }
+    }
 
-    processing = true
+    const previousTurn = lastTurn
+    const turn = Promise.withResolvers()
+    lastTurn = turn.promise
+    pending++
     try {
-      await react('⏳')
+      const waitingReaction = react('⏳')
+      await previousTurn
+      await waitingReaction
       if (music) {
         console.log('[musica] Descargando y convirtiendo a MP3.')
         const confirmed = await withMusicAudio(request.link, (audio) => {
@@ -79,7 +95,7 @@ export function createMessageHandler({
         ? await withVideoLink(request.link, convertAndSend)
         : await convertAndSend(await downloadStickerVideo(socket, request, message.key, download), request.video.seconds)
       logAck(request.command, confirmed)
-      await react(confirmed ? '✅' : '⚠️')
+      await Promise.all([react(confirmed ? '✅' : '⚠️'), waitAfterSticker(STICKER_PAUSE_MS)])
     } catch (error) {
       console.error(`[${request.command}] No se pudo crear o enviar el archivo:`, error.message)
       await react('❌')
@@ -88,7 +104,8 @@ export function createMessageHandler({
         : error.stderr ? 'No pude convertir el video. Prueba con otro MP4 con audio.' : error.message
       await reply(help)
     } finally {
-      processing = false
+      pending--
+      turn.resolve()
     }
   }
 
