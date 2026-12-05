@@ -46,10 +46,14 @@ function timestampSeconds(text) {
 
 export function getCommand(content) {
   const message = unwrapMessage(content)
+  const audio = message?.audioMessage
+  if (audio?.contextInfo?.stanzaId && !audio.viewOnce) {
+    return { command: 'reemplazar', audio, replyTo: audio.contextInfo.stanzaId }
+  }
   const text = message?.conversation ?? message?.extendedTextMessage?.text ?? message?.videoMessage?.caption
   const commandText = text?.trim()
   if (/^[/.]menu$/i.test(commandText ?? '')) return { command: 'menu' }
-  const match = commandText?.match(/^\/(stl|musica|audio)(?:\s+([\s\S]+))?$/i)
+  const match = commandText?.match(/^\/(stl|musica|audio|reemplazar)(?:\s+([\s\S]+))?$/i)
   if (!match) return
   const command = match[1].toLowerCase()
   const request = { command }
@@ -99,11 +103,11 @@ export function getCommand(content) {
   } }
 }
 
-async function* limitVideo(source) {
+async function* limitMedia(source, maxBytes, error) {
   let bytes = 0
   for await (const chunk of source) {
     bytes += chunk.length
-    if (bytes > MAX_VIDEO_BYTES) throw new Error('Envía un video de hasta 64 MB.')
+    if (bytes > maxBytes) throw new Error(error)
     yield chunk
   }
 }
@@ -112,7 +116,8 @@ async function withVideoFile(source, convert) {
   const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-'))
   try {
     const input = join(directory, 'input.mp4')
-    await pipeline(source, limitVideo, createWriteStream(input), { signal: AbortSignal.timeout(60_000) })
+    await pipeline(source, (stream) => limitMedia(stream, MAX_VIDEO_BYTES, 'Envía un video de hasta 64 MB.'),
+      createWriteStream(input), { signal: AbortSignal.timeout(60_000) })
     return await convert(input, directory)
   } finally {
     await rm(directory, { recursive: true, force: true })
@@ -142,6 +147,22 @@ export async function extractAudioFile(input, directory, range) {
 
 export function extractVideoAudio(source, range) {
   return withVideoFile(source, (input, directory) => extractAudioFile(input, directory, range))
+}
+
+export function withReplacedVideoAudio(source, downloadAudio, consume) {
+  return withVideoFile(source, async (input, directory) => {
+    const audio = join(directory, 'audio-input')
+    const output = join(directory, 'video.mp4')
+    await pipeline(await downloadAudio(), (stream) => limitMedia(stream, MAX_AUDIO_BYTES, 'Envía un audio de hasta 15 MB.'),
+      createWriteStream(audio), { signal: AbortSignal.timeout(60_000) })
+    await exec('ffmpeg', ['-nostdin', '-v', 'error', '-y', '-abort_on', 'empty_output',
+      '-protocol_whitelist', 'file', '-f', 'mov', '-i', input,
+      '-protocol_whitelist', 'file', '-format_whitelist', 'ogg,mov,mp3,aac,wav,matroska,webm,amr', '-i', audio,
+      '-map', '0:v:0', '-map', '1:a:0', '-c:v', 'copy', '-c:a', 'aac', '-b:a', '128k',
+      '-af', 'apad', '-shortest', '-fs', String(MAX_VIDEO_BYTES), '-movflags', '+faststart', output], ffmpegOptions)
+    if ((await stat(output)).size >= MAX_VIDEO_BYTES) throw new Error('El video resultante supera 64 MB.')
+    return await consume(output)
+  })
 }
 
 export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0) {

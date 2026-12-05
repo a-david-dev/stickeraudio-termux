@@ -32,6 +32,8 @@ Para extraer el audio de un video de WhatsApp, responde al video con **`/audio`*
 
 Para elegir un tramo, usa **`/audio 1:20-2:05 <enlace>`** o **`/audio 7-14`** al responder al video o enlace. Los tiempos pueden ser segundos enteros o minutos y segundos (`m:ss`). Si omites el tramo, el bot extrae el audio completo.
 
+Para cambiar el sonido de un video de WhatsApp, escribe **`/reemplazar`** en su pie o responde al video con ese comando. Luego responde al **video original** con un audio o una nota de voz en los próximos 5 minutos. El bot devuelve un MP4 con la imagen original. Si el audio es más largo, lo corta al final del video. Si es más corto, completa con silencio. Se aceptan audios de hasta 15 MB y videos de hasta 64 MB.
+
 Los stickers llevan **StickerAudio** como paquete y **david-dev** como autor en sus datos. Puedes personalizarlos al arrancar con `STICKER_PACK_NAME="Mi paquete" STICKER_AUTHOR="Mi nombre" npm start`. WhatsApp decide si muestra esos datos en la información del sticker.
 
 Funciona mientras Termux está abierto y tiene internet. Guarda la carpeta `session/` en privado. Si WhatsApp cierra la sesión, puedes mover esa carpeta y volver a vincular el bot.

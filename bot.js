@@ -1,11 +1,14 @@
 import { setTimeout as sleep } from 'node:timers/promises'
-import { downloadContentFromMessage } from '@whiskeysockets/baileys'
+import { downloadContentFromMessage, jidNormalizedUser } from '@whiskeysockets/baileys'
 import { downloadLinkAudio as openLinkAudio, withMusicAudio as openMusicAudio, withVideoLink as openVideoLink } from './video-link.js'
-import { convertVideo, extractVideoAudio, getCommand, MAX_SECONDS } from './sticker.js'
+import { convertVideo, extractVideoAudio, getCommand, MAX_SECONDS, withReplacedVideoAudio } from './sticker.js'
 import { downloadWhatsAppVideo, sendAudio as sendWhatsAppAudio, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
 const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>. Usa /stl 4 para los primeros 4 segundos o /stl 7-14 para elegir un tramo.'
 const AUDIO_HELP = 'Responde a un video o enlace con /audio. También puedes escribir /audio en el pie del video o usar /audio <enlace> con Facebook, Instagram o TikTok.'
+const REPLACE_HELP = 'Escribe /reemplazar en el pie de un video o como respuesta a ese video.'
+const REPLACE_WINDOW_MS = 5 * 60_000
+const MAX_VIDEO_SELECTIONS = 32
 const MUSIC_ENABLED = false
 const MUSIC_HELP = 'Escribe /musica <enlace> o responde con /musica a un enlace público de YouTube, Facebook, Instagram o TikTok.'
 const MAX_WAITING = 10
@@ -22,6 +25,10 @@ const MENU = [
   '*/audio* · Audio completo',
   '*/audio 1:20-2:05* · Solo ese tramo',
   ...(MUSIC_ENABLED ? ['*/musica <enlace>* · Audio en MP3'] : []),
+  '',
+  '*Cambiar audio de un video*',
+  '*/reemplazar* · Selecciona el video.',
+  'Luego respóndele con el audio nuevo.',
   '',
   '*Cómo usarlo*',
   '• Responde a un video o a un enlace.',
@@ -47,11 +54,13 @@ export function createMessageHandler({
   downloadLinkAudio = openLinkAudio,
   convert = convertVideo,
   extractAudio = extractVideoAudio,
+  replaceAudio = withReplacedVideoAudio,
   sendAudio = sendWhatsAppAudio,
   sendSticker = sendSoundSticker,
   waitAfterSticker = sleep,
 } = {}) {
   const seen = new Set()
+  const videoSelections = new Map()
   let lastTurn = Promise.resolve()
   let pending = 0
 
@@ -65,10 +74,27 @@ export function createMessageHandler({
     const id = message.key.id
     const key = `${chat}:${id}`
     if (!id || seen.has(key)) return
+    const replacing = request.command === 'reemplazar'
+    const where = chat.endsWith('@g.us') ? 'grupo' : 'chat'
+    let selectionKey, selection
+    if (replacing) {
+      const senderJid = where === 'grupo' ? message.key.participant || message.key.participantAlt : chat
+      const sender = message.key.fromMe ? 'self' : jidNormalizedUser(senderJid)
+      if (!sender) return
+      selectionKey = `${chat}:${sender}`
+      if (request.audio) {
+        selection = videoSelections.get(selectionKey)
+        if (!selection) return
+        if (selection.expiresAt <= Date.now()) {
+          videoSelections.delete(selectionKey)
+          return
+        }
+        if (selection.videoId !== request.replyTo || Number(message.messageTimestamp) < selection.timestamp) return
+      }
+    }
     seen.add(key)
     if (seen.size > 512) seen.delete(seen.values().next().value)
 
-    const where = chat.endsWith('@g.us') ? 'grupo' : 'chat'
     console.log(`[comando] /${request.command} · ${where} · ${type}`)
     const reply = (text) => socket.sendMessage(chat, { text }, { quoted: message })
     if (request.command === 'menu') {
@@ -80,9 +106,21 @@ export function createMessageHandler({
     const audioOnly = request.command === 'audio'
     if (music && !MUSIC_ENABLED) return reply('La descarga de música está pausada por ahora.')
     if (request.error) return reply(request.error)
+    if (replacing && !selection) {
+      const videoId = request.quotedKey ? request.quotedKey.id : id
+      if (!request.video || !videoId) return reply(REPLACE_HELP)
+      videoSelections.delete(selectionKey)
+      if (videoSelections.size >= MAX_VIDEO_SELECTIONS) videoSelections.delete(videoSelections.keys().next().value)
+      videoSelections.set(selectionKey, {
+        request, key: message.key, videoId,
+        timestamp: Number(message.messageTimestamp), expiresAt: Date.now() + REPLACE_WINDOW_MS,
+      })
+      return reply('Responde al video original con el audio nuevo en los próximos 5 minutos.')
+    }
     if (audioOnly && !request.video && !request.link) return reply(AUDIO_HELP)
-    if (!request.link && !request.video) return reply(music ? MUSIC_HELP : HELP)
+    if (!selection && !request.link && !request.video) return reply(music ? MUSIC_HELP : HELP)
     if (pending >= MAX_WAITING + 1) return reply('La cola está llena. Intenta de nuevo en un momento.')
+    if (selection) videoSelections.delete(selectionKey)
 
     const react = async (text) => {
       try {
@@ -100,6 +138,17 @@ export function createMessageHandler({
       const waitingReaction = react('⏳')
       await previousTurn
       await waitingReaction
+      if (selection) {
+        const source = await downloadWhatsAppVideo(socket, selection.request, selection.key, download)
+        const downloadAudio = () => download(request.audio, 'audio', { options: { timeout: 30_000 } }).catch(() => {
+          throw new Error('No pude descargar el audio. Usa /reemplazar y vuelve a responder con un audio recién enviado.')
+        })
+        const confirmed = await replaceAudio(source, downloadAudio, (path) => sendWithAck(socket,
+          (messageId) => socket.sendMessage(chat, { video: { url: path }, mimetype: 'video/mp4' }, { quoted: message, messageId })))
+        logAck(request.command, confirmed)
+        await react(confirmed ? '✅' : '⚠️')
+        return
+      }
       if (music) {
         console.log('[musica] Descargando y convirtiendo a MP3.')
         const confirmed = await withMusicAudio(request.link, (audio) => {
@@ -141,9 +190,11 @@ export function createMessageHandler({
     } catch (error) {
       console.error(`[${request.command}] No se pudo crear o enviar el archivo:`, error.message)
       await react('❌')
+      const conversionError = replacing ? 'No pude combinar los archivos. Prueba con otro MP4 y otro audio.'
+        : 'No pude convertir el video. Prueba con otro MP4 con audio.'
       const help = error.code === 'ENOENT'
         ? 'Instala FFmpeg en Termux con pkg install ffmpeg.'
-        : error.stderr ? 'No pude convertir el video. Prueba con otro MP4 con audio.' : error.message
+        : error.stderr ? conversionError : error.message
       await reply(help)
     } finally {
       pending--

@@ -334,3 +334,35 @@ test('/stl selects the requested range once for both linked and attached videos'
   assert.deepEqual(sent, [8, 5])
   assert.equal(actions.filter((action) => /tramo/.test(action)).length, 2)
 })
+
+test('/reemplazar pairs an audio reply with the selected video and the same sender', async () => {
+  const actions = []
+  const socket = {
+    async waitForMessage(id) { return { tag: 'ack', attrs: { class: 'message', id } } },
+    async sendMessage(_chat, payload) { actions.push(payload.react?.text ?? payload.text ?? payload.video.url) },
+  }
+  const select = message('replace-command', { extendedTextMessage: {
+    text: '/reemplazar', contextInfo: { stanzaId: 'source-video', quotedMessage: { videoMessage: video } },
+  } })
+  const makeAudio = (id, stanzaId, fromMe = true) => {
+    const incoming = message(id, { audioMessage: { mimetype: 'audio/ogg', contextInfo: { stanzaId } } })
+    incoming.key.fromMe = fromMe
+    if (!fromMe) incoming.key.participant = '15551234567@s.whatsapp.net'
+    return incoming
+  }
+  const handle = createMessageHandler({
+    download: async (_media, type) => type,
+    replaceAudio: async (input, downloadAudio, send) => {
+      assert.equal(input, 'video')
+      assert.equal(await downloadAudio(), 'audio')
+      return send('/tmp/replaced.mp4')
+    },
+  })
+  const emit = (messages) => handle(socket, { type: 'notify', messages })
+  await emit([select])
+  assert.match(actions[0], /Responde al video/)
+  await emit([makeAudio('different-sender', 'source-video', false), makeAudio('different-video', 'other-video')])
+  assert.equal(actions.length, 1)
+  await emit([makeAudio('replacement-audio', 'source-video'), makeAudio('second-audio', 'source-video')])
+  assert.deepEqual(actions.slice(1), ['⏳', '/tmp/replaced.mp4', '✅'])
+})
