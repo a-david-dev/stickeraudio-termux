@@ -121,7 +121,7 @@ async function withVideoFile(source, convert) {
 
 async function writeOpus(inputArgs, audio, audioArgs) {
   try {
-    await exec('ffmpeg', [...inputArgs, '-map', '0:a:0', '-vn', '-c:a', 'libopus',
+    return await exec('ffmpeg', [...inputArgs, '-map', '0:a:0', '-vn', '-c:a', 'libopus',
       '-ar', '48000', ...audioArgs, audio], ffmpegOptions)
   } catch (error) {
     if (error.stderr?.includes('matches no streams')) throw new Error('El video debe tener una pista de audio.')
@@ -150,7 +150,10 @@ export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0)
     const sticker = join(directory, 'sticker.webp')
     const seek = startSeconds ? ['-ss', String(startSeconds)] : []
     const common = ['-nostdin', '-v', 'error', '-y', ...seek, '-t', String(maxSeconds), '-f', 'mov', '-i', input]
-    await writeOpus(common, audio, ['-b:a', '32k', '-ac', '1', '-application', 'voip'])
+    const { stdout } = await writeOpus([...common, '-progress', 'pipe:1'], audio,
+      ['-b:a', '32k', '-ac', '1', '-application', 'voip'])
+    const lastTime = [...stdout.matchAll(/^out_time_us=(\d+)\r?$/gm)].at(-1)
+    const durationSeconds = lastTime ? Number(lastTime[1]) / 1_000_000 : undefined
 
     const profiles = [
       [15, 72, STICKER_SIZE],
@@ -187,7 +190,7 @@ export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0)
       }
       if ((await stat(sticker)).size > MAX_WEBP_BYTES) continue
       const webp = await creditSticker(await readFile(sticker))
-      if (webp.length <= MAX_WEBP_BYTES) return { webp, ogg: await readFile(audio) }
+      if (webp.length <= MAX_WEBP_BYTES) return { webp, ogg: await readFile(audio), durationSeconds }
     }
     throw new Error('El sticker supera 500 KB. Prueba con un video más corto.')
   })

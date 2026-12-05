@@ -30,7 +30,7 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
   try {
     const input = join(dir, 'video.mp4')
     await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000', '-t', '12', '-c:v', 'mpeg4', '-c:a', 'aac', input])
-    const { webp, ogg } = await convertVideo(createReadStream(input))
+    const { webp, ogg, durationSeconds } = await convertVideo(createReadStream(input))
     assert.equal(webp.toString('ascii', 8, 12), 'WEBP')
     assert.ok(webp.length <= 500 * 1024)
     let durationMs = 0
@@ -58,6 +58,7 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
     assert.ok(ogg.includes(Buffer.from('OpusHead')))
     const granule = ogg.readBigUInt64LE(ogg.lastIndexOf('OggS') + 6)
     assert.ok(granule >= 480000n && granule < 481000n)
+    assert.ok(Math.abs(durationSeconds - 10) < 0.03)
     const fullAudio = await extractVideoAudio(createReadStream(input))
     assert.ok(fullAudio.includes(Buffer.from('OpusHead')))
     const fullGranule = fullAudio.readBigUInt64LE(fullAudio.lastIndexOf('OggS') + 6)

@@ -212,6 +212,18 @@ test('/stl without a link shows usage', async () => {
   assert.match(actions[0], /Facebook/)
 })
 
+test('/stl sends the encoded audio duration when the site reports a shorter time', async () => {
+  const sent = []
+  const { handle, socket } = fixture(async (_socket, _chat, _media, seconds) => {
+    sent.push(seconds)
+    return true
+  }, undefined, async (_url, consume) => consume(null, 3), undefined, async () => ({ durationSeconds: 3.922 }))
+  await handle(socket, { type: 'notify', messages: [
+    message('rounded-sticker', { conversation: '/stl https://www.tiktok.com/@user/video/123/' }),
+  ] })
+  assert.deepEqual(sent, [3.922])
+})
+
 test('/stl applies an optional duration to links, quoted links and video captions', async () => {
   const link = 'https://www.facebook.com/reel/12345/'
   const downloads = []

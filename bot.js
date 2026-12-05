@@ -130,7 +130,8 @@ export function createMessageHandler({
       async function convertAndSend(input, seconds, start = 0) {
         const media = await convert(input, maxSeconds, start)
         const remaining = Number(seconds) - start
-        return sendSticker(socket, chat, media, Math.min(remaining > 0 ? remaining : maxSeconds, maxSeconds), message)
+        const duration = media?.durationSeconds || (remaining > 0 ? remaining : maxSeconds)
+        return sendSticker(socket, chat, media, Math.min(duration, maxSeconds), message)
       }
       const confirmed = request.link
         ? await withVideoLink(request.link, convertAndSend, maxSeconds, startSeconds)

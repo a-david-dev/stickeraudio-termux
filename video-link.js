@@ -129,6 +129,8 @@ export async function withVideoLink(link, consume, maxSeconds = 10, startSeconds
     const output = join(directory, 'video.mp4')
     const { stdout } = await runDownloader(url, extractors[new URL(url).hostname], [
       '--max-filesize', '64M', '--download-sections', `*${startSeconds}-${startSeconds + maxSeconds}`,
+      // yt-dlp may cap its input duration to rounded site metadata before EOF.
+      '--downloader-args', `ffmpeg_i:-t ${maxSeconds}`,
       ...(startSeconds ? ['--force-keyframes-at-cuts'] : []),
       '--format-sort', 'res:720,fps',
       '--format', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]',
