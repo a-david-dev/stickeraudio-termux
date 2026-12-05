@@ -48,14 +48,23 @@ export function getCommand(content) {
   const command = match[1].toLowerCase()
   const request = { command }
   let link = match[2]
-  const duration = command === 'stl' && link?.match(/^([+-]?\d+(?:[.,]\d+)?)(?:\s+([\s\S]+))?$/)
+  const duration = command === 'stl' && link?.match(/^([+-]?\d+(?:[.,]\d+)?)(?:\s*-\s*([+-]?\d+(?:[.,]\d+)?))?(?:\s+([\s\S]+))?$/)
   if (duration) {
     const seconds = Number(duration[1])
-    if (!/^\d+$/.test(duration[1]) || seconds < 1 || seconds > MAX_SECONDS) {
+    if (duration[2] !== undefined) {
+      const end = Number(duration[2])
+      if (!/^\d+$/.test(duration[1]) || !/^\d+$/.test(duration[2]) || !Number.isSafeInteger(end)
+        || end <= seconds || end - seconds > MAX_SECONDS) {
+        return { command, error: `Elige un tramo de hasta ${MAX_SECONDS} segundos con inicio y fin enteros. Ejemplo: /stl 7-14 <enlace>.` }
+      }
+      request.startSeconds = seconds
+      request.maxSeconds = end - seconds
+    } else if (!/^\d+$/.test(duration[1]) || seconds < 1 || seconds > MAX_SECONDS) {
       return { command, error: `Escribe un número entero entre 1 y ${MAX_SECONDS}. Ejemplo: /stl 4 <enlace>.` }
+    } else {
+      request.maxSeconds = seconds
     }
-    request.maxSeconds = seconds
-    link = duration[2]
+    link = duration[3]
   }
   if (link) return { ...request, link }
 
@@ -82,7 +91,7 @@ async function* limitVideo(source) {
   }
 }
 
-export async function convertVideo(source, maxSeconds = MAX_SECONDS) {
+export async function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0) {
   const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-'))
   try {
     const input = join(directory, 'input.mp4')
@@ -90,7 +99,8 @@ export async function convertVideo(source, maxSeconds = MAX_SECONDS) {
     const sticker = join(directory, 'sticker.webp')
     await pipeline(source, limitVideo, createWriteStream(input), { signal: AbortSignal.timeout(60_000) })
 
-    const common = ['-nostdin', '-v', 'error', '-y', '-t', String(maxSeconds), '-f', 'mov', '-i', input]
+    const seek = startSeconds ? ['-ss', String(startSeconds)] : []
+    const common = ['-nostdin', '-v', 'error', '-y', ...seek, '-t', String(maxSeconds), '-f', 'mov', '-i', input]
     const options = { timeout: 60_000 }
     try {
       await exec('ffmpeg', [...common, '-map', '0:a:0', '-vn', '-c:a', 'libopus',

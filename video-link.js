@@ -114,7 +114,7 @@ async function runDownloader(url, extractor, args, downloadError) {
   }
 }
 
-export async function withVideoLink(link, consume, maxSeconds = 10) {
+export async function withVideoLink(link, consume, maxSeconds = 10, startSeconds = 0) {
   let url
   try {
     url = await resolveVideoLink(link)
@@ -126,7 +126,8 @@ export async function withVideoLink(link, consume, maxSeconds = 10) {
   try {
     const output = join(directory, 'video.mp4')
     const { stdout } = await runDownloader(url, extractors[new URL(url).hostname], [
-      '--max-filesize', '64M', '--download-sections', `*0-${maxSeconds}`,
+      '--max-filesize', '64M', '--download-sections', `*${startSeconds}-${startSeconds + maxSeconds}`,
+      ...(startSeconds ? ['--force-keyframes-at-cuts'] : []),
       '--format-sort', 'res:720,fps',
       '--format', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]',
       '--merge-output-format', 'mp4',
@@ -134,7 +135,7 @@ export async function withVideoLink(link, consume, maxSeconds = 10) {
       '--print', 'after_move:%(duration)s',
     ], DOWNLOAD_ERROR)
     if ((await stat(output).catch(() => null))?.isFile() !== true) throw new Error(DOWNLOAD_ERROR)
-    return await consume(createReadStream(output), Number(stdout.trim()))
+    return await consume(createReadStream(output), Number(stdout.trim()) - startSeconds)
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

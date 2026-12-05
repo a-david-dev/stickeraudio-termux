@@ -4,7 +4,7 @@ import { withMusicAudio as openMusicAudio, withVideoLink as openVideoLink } from
 import { convertVideo, getCommand, MAX_SECONDS } from './sticker.js'
 import { downloadStickerVideo, sendMusicAudio, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
-const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>. Para usar solo los primeros 4 segundos, escribe /stl 4 o /stl 4 <enlace>.'
+const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>. Usa /stl 4 para los primeros 4 segundos o /stl 7-14 para elegir un tramo.'
 const MUSIC_ENABLED = false
 const MUSIC_HELP = 'Escribe /musica <enlace> o responde con /musica a un enlace público de YouTube, Facebook, Instagram o TikTok.'
 const MAX_WAITING = 10
@@ -13,6 +13,7 @@ const MENU = [
   '🎬 *StickerAudio*\n',
   `*/stl* — Crea un sticker de hasta ${MAX_SECONDS} segundos de un video de WhatsApp o de un enlace público de Facebook, Instagram o TikTok.`,
   '*/stl 4* — Usa los primeros 4 segundos. Con un enlace directo, escribe */stl 4 <enlace>.*',
+  '*/stl 7-14* — Usa desde el segundo 7 hasta el 14. También puedes escribir */stl 7-14 <enlace>.*',
   'Después de enviar un sticker, el bot espera 1 minuto antes de procesar el siguiente.',
   ...(MUSIC_ENABLED ? ['*/musica <enlace>* — Envía un MP3.'] : []),
   '\n⏳ En espera o convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error',
@@ -89,14 +90,16 @@ export function createMessageHandler({
         return
       }
       const maxSeconds = request.maxSeconds ?? MAX_SECONDS
-      console.log(`[stl] Descargando el video y convirtiendo hasta ${maxSeconds} segundos.`)
-      async function convertAndSend(input, seconds) {
-        const media = await convert(input, maxSeconds)
-        return sendSticker(socket, chat, media, Math.min(Number(seconds) || maxSeconds, maxSeconds), message)
+      const startSeconds = request.startSeconds ?? 0
+      console.log(`[stl] Descargando el video y convirtiendo hasta ${maxSeconds} segundos desde el segundo ${startSeconds}.`)
+      async function convertAndSend(input, seconds, start = 0) {
+        const media = await convert(input, maxSeconds, start)
+        const remaining = Number(seconds) - start
+        return sendSticker(socket, chat, media, Math.min(remaining > 0 ? remaining : maxSeconds, maxSeconds), message)
       }
       const confirmed = request.link
-        ? await withVideoLink(request.link, convertAndSend, maxSeconds)
-        : await convertAndSend(await downloadStickerVideo(socket, request, message.key, download), request.video.seconds)
+        ? await withVideoLink(request.link, convertAndSend, maxSeconds, startSeconds)
+        : await convertAndSend(await downloadStickerVideo(socket, request, message.key, download), request.video.seconds, startSeconds)
       logAck(request.command, confirmed)
       await Promise.all([react(confirmed ? '✅' : '⚠️'), waitAfterSticker(STICKER_PAUSE_MS)])
     } catch (error) {

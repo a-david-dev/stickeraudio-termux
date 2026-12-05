@@ -251,3 +251,27 @@ test('/musica is paused and leaves the downloader untouched', async () => {
   assert.equal(replies.length, 2)
   for (const reply of replies) assert.match(reply.text, /pausada/)
 })
+
+test('/stl selects the requested range once for both linked and attached videos', async () => {
+  const link = 'https://www.facebook.com/reel/12345/'
+  const downloads = []
+  const conversions = []
+  const sent = []
+  const { actions, handle, socket } = fixture(async (_socket, _chat, _media, seconds) => {
+    sent.push(seconds)
+    return true
+  }, undefined, async (url, consume, seconds, start) => {
+    downloads.push([url, seconds, start])
+    return consume(null, 8)
+  }, undefined, async (_input, seconds, start) => { conversions.push([seconds, start ?? 0]) })
+  await handle(socket, { type: 'notify', messages: [
+    message('range-link', { conversation: `/stl 7-15 ${link}` }),
+    message('range-caption', { videoMessage: { seconds: 12, caption: '/stl 7-14' } }),
+    message('range-long', { conversation: `/stl 7-18 ${link}` }),
+    message('range-reversed', { conversation: `/stl 14-7 ${link}` }),
+  ] })
+  assert.deepEqual(downloads, [[link, 8, 7]])
+  assert.deepEqual(conversions, [[8, 0], [7, 7]])
+  assert.deepEqual(sent, [8, 5])
+  assert.equal(actions.filter((action) => /tramo/.test(action)).length, 2)
+})

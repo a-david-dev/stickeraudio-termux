@@ -26,6 +26,8 @@ Para convertir un video público de Facebook, Instagram o TikTok, instala `pkg i
 
 Para usar solo los primeros 4 segundos, escribe **`/stl 4 <enlace>`** o responde al enlace o video con **`/stl 4`**. También puedes poner `/stl 4` en el pie de un video. Puedes indicar un número entero entre 1 y 10. Si omites el número, el bot usa hasta 10 segundos.
 
+Para elegir otro tramo, escribe **`/stl 7-14 <enlace>`** o usa **`/stl 7-14`** como respuesta al enlace o al video, o como pie del video. El inicio y el fin se indican en segundos enteros y el tramo puede durar hasta 10 segundos.
+
 La descarga de música en MP3 está pausada.
 
 Los stickers llevan **StickerAudio** como paquete y **david-dev** como autor en sus datos. Puedes personalizarlos al arrancar con `STICKER_PACK_NAME="Mi paquete" STICKER_AUTHOR="Mi nombre" npm start`. WhatsApp decide si muestra esos datos en la información del sticker.
