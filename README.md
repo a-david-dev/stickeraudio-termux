@@ -28,7 +28,9 @@ Para usar solo los primeros 4 segundos, escribe **`/stl 4 <enlace>`** o responde
 
 Para elegir otro tramo, escribe **`/stl 7-14 <enlace>`** o usa **`/stl 7-14`** como respuesta al enlace o al video, o como pie del video. El inicio y el fin se indican en segundos enteros y el tramo puede durar hasta 10 segundos.
 
-La descarga de música en MP3 está pausada.
+Para extraer el audio de un video de WhatsApp, responde al video con **`/audio`** o escribe **`/audio`** en su pie. Para Facebook, Instagram o TikTok, usa **`/audio <enlace>`** o responde al enlace con **`/audio`**. Los enlaces públicos requieren `yt-dlp`. El bot envía el audio como Ogg/Opus para reproducirlo en el chat, con un límite de 15 MB. El comando `/musica` sigue pausado.
+
+Para elegir un tramo, usa **`/audio 1:20-2:05 <enlace>`** o **`/audio 7-14`** al responder al video o enlace. Los tiempos pueden ser segundos enteros o minutos y segundos (`m:ss`). Si omites el tramo, el bot extrae el audio completo.
 
 Los stickers llevan **StickerAudio** como paquete y **david-dev** como autor en sus datos. Puedes personalizarlos al arrancar con `STICKER_PACK_NAME="Mi paquete" STICKER_AUTHOR="Mi nombre" npm start`. WhatsApp decide si muestra esos datos en la información del sticker.
 

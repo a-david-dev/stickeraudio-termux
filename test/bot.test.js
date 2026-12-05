@@ -252,6 +252,50 @@ test('/musica is paused and leaves the downloader untouched', async () => {
   for (const reply of replies) assert.match(reply.text, /pausada/)
 })
 
+test('/audio extracts attached videos, quoted videos and public video links', async () => {
+  const actions = []
+  const sound = Buffer.from('opus')
+  const link = 'https://www.facebook.com/reel/123/'
+  const socket = {
+    async sendMessage(_chat, payload) { actions.push(payload.react?.text ?? payload.text) },
+  }
+  const handle = createMessageHandler({
+    download: async (input) => input,
+    extractAudio: async (input, range) => {
+      actions.push(range ? `extract ${range.startSeconds}-${range.startSeconds + range.maxSeconds}` : `extract ${input.seconds}s`)
+      return sound
+    },
+    downloadLinkAudio: async (url, range) => {
+      assert.equal(url, link)
+      actions.push(range ? `download ${range.startSeconds}-${range.startSeconds + range.maxSeconds}` : 'download link audio')
+      return sound
+    },
+    sendAudio: async (_socket, _chat, audio, _quoted, mimetype) => {
+      assert.equal(audio, sound)
+      assert.equal(mimetype, 'audio/ogg; codecs=opus')
+      actions.push('audio')
+      return true
+    },
+  })
+  await handle(socket, { type: 'notify', messages: [
+    message('caption-audio', { videoMessage: { seconds: 17, caption: '/audio' } }),
+    message('quoted-audio', { extendedTextMessage: { text: '/audio', contextInfo: { quotedMessage: { videoMessage: video } } } }),
+  ] })
+  assert.deepEqual(actions, ['⏳', '⏳', 'extract 17s', 'audio', '✅', 'extract 12s', 'audio', '✅'])
+  await handle(socket, { type: 'notify', messages: [
+    message('audio-link', { conversation: `/audio ${link}` }),
+    message('quoted-audio-link', { extendedTextMessage: { text: '/audio', contextInfo: { quotedMessage: { conversation: link } } } }),
+  ] })
+  assert.deepEqual(actions.slice(8), ['⏳', '⏳', 'download link audio', 'audio', '✅', 'download link audio', 'audio', '✅'])
+  await handle(socket, { type: 'notify', messages: [
+    message('range-audio-link', { conversation: `/audio 1:20-2:05 ${link}` }),
+    message('range-video', { videoMessage: { seconds: 17, caption: '/audio 7-14' } }),
+    message('range-invalid', { conversation: `/audio 1:60-2:05 ${link}` }),
+  ] })
+  assert.deepEqual(actions.slice(16).filter((action) => /^(download|extract)/.test(action)), ['download 80-125', 'extract 7-14'])
+  assert.ok(actions.slice(16).some((action) => /inicio.*fin/.test(action)))
+})
+
 test('/stl selects the requested range once for both linked and attached videos', async () => {
   const link = 'https://www.facebook.com/reel/12345/'
   const downloads = []

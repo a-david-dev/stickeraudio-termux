@@ -4,6 +4,7 @@ import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
 import { promisify } from 'node:util'
+import { extractAudioFile } from './sticker.js'
 
 const exec = promisify(execFile)
 const facebookHosts = new Set(['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com'])
@@ -17,7 +18,8 @@ const extractors = {
 const LINK_HELP = 'Envía un enlace público a un video de Facebook, Instagram o TikTok con /stl.'
 const DOWNLOAD_ERROR = 'No pude descargar ese video público. Prueba con el enlace directo al video o al reel.'
 const MUSIC_HELP = 'Escribe /musica y un enlace público de YouTube, Facebook, Instagram o TikTok.'
-const MUSIC_ERROR = 'No pude descargar el audio desde ese enlace. Prueba con un video público que tenga sonido.'
+const AUDIO_LINK_HELP = 'Escribe /audio seguido de un enlace público a un video de Facebook, Instagram o TikTok.'
+const AUDIO_DOWNLOAD_ERROR = 'No pude descargar el audio desde ese enlace. Prueba con un video público que tenga sonido.'
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024
 
 function secureUrl(link) {
@@ -141,11 +143,8 @@ export async function withVideoLink(link, consume, maxSeconds = 10, startSeconds
   }
 }
 
-export async function withMusicAudio(link, consume) {
-  const youtube = parseYouTubeLink(link)
-  if (!youtube && !parseVideoLink(link)) throw new Error(MUSIC_HELP)
-  const url = youtube ?? await resolveVideoLink(link)
-  const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-music-'))
+async function withDownloadedAudio(url, consume, youtube = false) {
+  const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-audio-'))
   try {
     const extractor = youtube ? 'youtube' : extractors[new URL(url).hostname]
     const runtimeOptions = youtube ? ['--js-runtimes', `node:${process.execPath}`] : []
@@ -155,13 +154,33 @@ export async function withMusicAudio(link, consume) {
       '--format', 'bestaudio[ext=m4a]/bestaudio[ext=webm]/best[ext=mp4]',
       '--output', join(directory, 'source.%(ext)s'),
       '--print', 'after_move:%(filepath)s',
-    ], MUSIC_ERROR)
+    ], AUDIO_DOWNLOAD_ERROR)
     const input = stdout.trim()
-    if (dirname(input) !== directory || !/^source\.(m4a|webm|mp4)$/.test(basename(input))) throw new Error(MUSIC_ERROR)
+    if (dirname(input) !== directory || !/^source\.(m4a|webm|mp4)$/.test(basename(input))) throw new Error(AUDIO_DOWNLOAD_ERROR)
     const source = await stat(input).catch(() => null)
-    if (!source?.isFile()) throw new Error(MUSIC_ERROR)
+    if (!source?.isFile()) throw new Error(AUDIO_DOWNLOAD_ERROR)
     if (source.size > 32 * 1024 * 1024) throw new Error('El audio de origen excede el tamaño máximo de descarga.')
+    return await consume(input, directory)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
 
+export async function downloadLinkAudio(link, range) {
+  let url
+  try {
+    url = await resolveVideoLink(link)
+  } catch (error) {
+    throw new Error(error.message === LINK_HELP ? AUDIO_LINK_HELP : AUDIO_DOWNLOAD_ERROR)
+  }
+  return withDownloadedAudio(url, (input, directory) => extractAudioFile(input, directory, range))
+}
+
+export async function withMusicAudio(link, consume) {
+  const youtube = parseYouTubeLink(link)
+  if (!youtube && !parseVideoLink(link)) throw new Error(MUSIC_HELP)
+  const url = youtube ?? await resolveVideoLink(link)
+  return withDownloadedAudio(url, async (input, directory) => {
     const output = join(directory, 'musica.mp3')
     try {
       await exec('ffmpeg', ['-nostdin', '-v', 'error', '-i', input, '-map', '0:a:0',
@@ -172,7 +191,5 @@ export async function withMusicAudio(link, consume) {
     }
     if ((await stat(output)).size >= MAX_AUDIO_BYTES) throw new Error('El MP3 supera 15 MB. Prueba con un video más corto.')
     return await consume(await readFile(output))
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
+  }, Boolean(youtube))
 }

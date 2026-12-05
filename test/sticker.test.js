@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
 import { promisify } from 'node:util'
-import { getCommand, convertVideo } from '../sticker.js'
+import { getCommand, convertVideo, extractVideoAudio } from '../sticker.js'
 
 const exec = promisify(execFile)
 const video = { url: 'https://example.test/clip', seconds: 12 }
@@ -58,6 +58,14 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
     assert.ok(ogg.includes(Buffer.from('OpusHead')))
     const granule = ogg.readBigUInt64LE(ogg.lastIndexOf('OggS') + 6)
     assert.ok(granule >= 480000n && granule < 481000n)
+    const fullAudio = await extractVideoAudio(createReadStream(input))
+    assert.ok(fullAudio.includes(Buffer.from('OpusHead')))
+    const fullGranule = fullAudio.readBigUInt64LE(fullAudio.lastIndexOf('OggS') + 6)
+    assert.ok(fullGranule >= 576000n && fullGranule < 578000n)
+    const excerpt = await extractVideoAudio(createReadStream(input), { startSeconds: 7, maxSeconds: 2 })
+    const excerptGranule = excerpt.readBigUInt64LE(excerpt.lastIndexOf('OggS') + 6)
+    assert.ok(excerptGranule >= 96000n && excerptGranule < 97000n)
+    await assert.rejects(extractVideoAudio(createReadStream(input), { startSeconds: 20, maxSeconds: 2 }), /tramo indicado/)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }

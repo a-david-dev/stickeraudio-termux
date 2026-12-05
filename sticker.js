@@ -12,6 +12,8 @@ const exec = promisify(execFile)
 export const MAX_SECONDS = 10
 const MAX_VIDEO_BYTES = 64 * 1024 * 1024
 const MAX_WEBP_BYTES = 500 * 1024
+const MAX_AUDIO_BYTES = 15 * 1024 * 1024
+const ffmpegOptions = { timeout: 60_000 }
 export const STICKER_SIZE = 512
 
 async function creditSticker(webp) {
@@ -38,16 +40,31 @@ function unwrapMessage(content) {
   return content
 }
 
+function timestampSeconds(text) {
+  return text.split(':').reduce((seconds, part) => seconds * 60 + Number(part), 0)
+}
+
 export function getCommand(content) {
   const message = unwrapMessage(content)
   const text = message?.conversation ?? message?.extendedTextMessage?.text ?? message?.videoMessage?.caption
   const commandText = text?.trim()
   if (/^[/.]menu$/i.test(commandText ?? '')) return { command: 'menu' }
-  const match = commandText?.match(/^\/(stl|musica)(?:\s+([\s\S]+))?$/i)
+  const match = commandText?.match(/^\/(stl|musica|audio)(?:\s+([\s\S]+))?$/i)
   if (!match) return
   const command = match[1].toLowerCase()
   const request = { command }
   let link = match[2]
+  if (command === 'audio' && /^[+\-\d]/.test(link ?? '')) {
+    const range = link.match(/^(\d+(?::[0-5]\d)?)\s*-\s*(\d+(?::[0-5]\d)?)(?:\s+([\s\S]+))?$/)
+    const start = range ? timestampSeconds(range[1]) : NaN
+    const end = range ? timestampSeconds(range[2]) : NaN
+    if (!Number.isSafeInteger(end) || !(start < end)) {
+      return { command, error: 'Indica el inicio y el fin del audio, en segundos o minutos:segundos. Ejemplo: /audio 1:20-2:05 <enlace>.' }
+    }
+    request.startSeconds = start
+    request.maxSeconds = end - start
+    link = range[3]
+  }
   const duration = command === 'stl' && link?.match(/^([+-]?\d+(?:[.,]\d+)?)(?:\s*-\s*([+-]?\d+(?:[.,]\d+)?))?(?:\s+([\s\S]+))?$/)
   if (duration) {
     const seconds = Number(duration[1])
@@ -91,24 +108,49 @@ async function* limitVideo(source) {
   }
 }
 
-export async function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0) {
+async function withVideoFile(source, convert) {
   const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-'))
   try {
     const input = join(directory, 'input.mp4')
+    await pipeline(source, limitVideo, createWriteStream(input), { signal: AbortSignal.timeout(60_000) })
+    return await convert(input, directory)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+}
+
+async function writeOpus(inputArgs, audio, audioArgs) {
+  try {
+    await exec('ffmpeg', [...inputArgs, '-map', '0:a:0', '-vn', '-c:a', 'libopus',
+      '-ar', '48000', ...audioArgs, audio], ffmpegOptions)
+  } catch (error) {
+    if (error.stderr?.includes('matches no streams')) throw new Error('El video debe tener una pista de audio.')
+    if (error.stderr?.includes('Output file is empty')) throw new Error('El tramo indicado no contiene audio. Revisa el inicio y el fin.')
+    throw error
+  }
+}
+
+export async function extractAudioFile(input, directory, range) {
+  const audio = join(directory, 'audio.ogg')
+  const format = input.endsWith('.webm') ? 'matroska' : 'mov'
+  const trim = range ? ['-abort_on', 'empty_output', '-ss', String(range.startSeconds), '-t', String(range.maxSeconds)] : []
+  await writeOpus(['-nostdin', '-v', 'error', '-y', ...trim, '-f', format, '-i', input], audio,
+    ['-b:a', '64k', '-ac', '2', '-application', 'audio', '-fs', String(MAX_AUDIO_BYTES)])
+  if ((await stat(audio)).size >= MAX_AUDIO_BYTES) throw new Error('El audio supera 15 MB. Prueba con un video más corto.')
+  return readFile(audio)
+}
+
+export function extractVideoAudio(source, range) {
+  return withVideoFile(source, (input, directory) => extractAudioFile(input, directory, range))
+}
+
+export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0) {
+  return withVideoFile(source, async (input, directory) => {
     const audio = join(directory, 'audio.ogg')
     const sticker = join(directory, 'sticker.webp')
-    await pipeline(source, limitVideo, createWriteStream(input), { signal: AbortSignal.timeout(60_000) })
-
     const seek = startSeconds ? ['-ss', String(startSeconds)] : []
     const common = ['-nostdin', '-v', 'error', '-y', ...seek, '-t', String(maxSeconds), '-f', 'mov', '-i', input]
-    const options = { timeout: 60_000 }
-    try {
-      await exec('ffmpeg', [...common, '-map', '0:a:0', '-vn', '-c:a', 'libopus',
-        '-b:a', '32k', '-ac', '1', '-ar', '48000', '-application', 'voip', audio], options)
-    } catch (error) {
-      if (error.stderr?.includes('matches no streams')) throw new Error('El video debe tener una pista de audio.')
-      throw error
-    }
+    await writeOpus(common, audio, ['-b:a', '32k', '-ac', '1', '-application', 'voip'])
 
     const profiles = [
       [15, 72, STICKER_SIZE],
@@ -129,7 +171,7 @@ export async function convertVideo(source, maxSeconds = MAX_SECONDS, startSecond
         'setsar=1',
       ].join(',')
       const encode = () => exec('ffmpeg', [...common, '-map', '0:v:0', '-an', '-vf', colorFilter + filter,
-        '-c:v', 'libwebp_anim', '-quality', String(quality), '-loop', '0', sticker], options)
+        '-c:v', 'libwebp_anim', '-quality', String(quality), '-loop', '0', sticker], ffmpegOptions)
       try {
         await encode()
       } catch (error) {
@@ -148,7 +190,5 @@ export async function convertVideo(source, maxSeconds = MAX_SECONDS, startSecond
       if (webp.length <= MAX_WEBP_BYTES) return { webp, ogg: await readFile(audio) }
     }
     throw new Error('El sticker supera 500 KB. Prueba con un video más corto.')
-  } finally {
-    await rm(directory, { recursive: true, force: true })
-  }
+  })
 }

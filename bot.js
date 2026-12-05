@@ -1,10 +1,11 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { downloadContentFromMessage } from '@whiskeysockets/baileys'
-import { withMusicAudio as openMusicAudio, withVideoLink as openVideoLink } from './video-link.js'
-import { convertVideo, getCommand, MAX_SECONDS } from './sticker.js'
-import { downloadStickerVideo, sendMusicAudio, sendSoundSticker, sendWithAck } from './whatsapp.js'
+import { downloadLinkAudio as openLinkAudio, withMusicAudio as openMusicAudio, withVideoLink as openVideoLink } from './video-link.js'
+import { convertVideo, extractVideoAudio, getCommand, MAX_SECONDS } from './sticker.js'
+import { downloadWhatsAppVideo, sendAudio as sendWhatsAppAudio, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
 const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>. Usa /stl 4 para los primeros 4 segundos o /stl 7-14 para elegir un tramo.'
+const AUDIO_HELP = 'Responde a un video o enlace con /audio. También puedes escribir /audio en el pie del video o usar /audio <enlace> con Facebook, Instagram o TikTok.'
 const MUSIC_ENABLED = false
 const MUSIC_HELP = 'Escribe /musica <enlace> o responde con /musica a un enlace público de YouTube, Facebook, Instagram o TikTok.'
 const MAX_WAITING = 10
@@ -14,6 +15,8 @@ const MENU = [
   `*/stl* — Crea un sticker de hasta ${MAX_SECONDS} segundos de un video de WhatsApp o de un enlace público de Facebook, Instagram o TikTok.`,
   '*/stl 4* — Usa los primeros 4 segundos. Con un enlace directo, escribe */stl 4 <enlace>.*',
   '*/stl 7-14* — Usa desde el segundo 7 hasta el 14. También puedes escribir */stl 7-14 <enlace>.*',
+  '*/audio* — Extrae el sonido de un video adjunto o de un enlace público de Facebook, Instagram o TikTok. Responde al video o enlace, o escribe */audio <enlace>.*',
+  '*/audio 1:20-2:05* — Extrae solo ese tramo. Puedes agregar el enlace al final.',
   'Después de enviar un sticker, el bot espera 1 minuto antes de procesar el siguiente.',
   ...(MUSIC_ENABLED ? ['*/musica <enlace>* — Envía un MP3.'] : []),
   '\n⏳ En espera o convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error',
@@ -28,7 +31,10 @@ export function createMessageHandler({
   download = downloadContentFromMessage,
   withVideoLink = openVideoLink,
   withMusicAudio = openMusicAudio,
+  downloadLinkAudio = openLinkAudio,
   convert = convertVideo,
+  extractAudio = extractVideoAudio,
+  sendAudio = sendWhatsAppAudio,
   sendSticker = sendSoundSticker,
   waitAfterSticker = sleep,
 } = {}) {
@@ -58,8 +64,10 @@ export function createMessageHandler({
       return
     }
     const music = request.command === 'musica'
+    const audioOnly = request.command === 'audio'
     if (music && !MUSIC_ENABLED) return reply('La descarga de música está pausada por ahora.')
     if (request.error) return reply(request.error)
+    if (audioOnly && !request.video && !request.link) return reply(AUDIO_HELP)
     if (!request.link && !request.video) return reply(music ? MUSIC_HELP : HELP)
     if (pending >= MAX_WAITING + 1) return reply('La cola está llena. Intenta de nuevo en un momento.')
 
@@ -83,8 +91,22 @@ export function createMessageHandler({
         console.log('[musica] Descargando y convirtiendo a MP3.')
         const confirmed = await withMusicAudio(request.link, (audio) => {
           console.log(`[musica] MP3 listo (${audio.length} bytes). Subiendo como audio de WhatsApp.`)
-          return sendMusicAudio(socket, chat, audio, message)
+          return sendAudio(socket, chat, audio, message)
         })
+        logAck(request.command, confirmed)
+        await react(confirmed ? '✅' : '⚠️')
+        return
+      }
+      if (audioOnly) {
+        console.log('[audio] Descargando el video y extrayendo el audio.')
+        const range = request.maxSeconds === undefined ? undefined : {
+          startSeconds: request.startSeconds,
+          maxSeconds: request.maxSeconds,
+        }
+        const audio = request.link
+          ? await downloadLinkAudio(request.link, range)
+          : await extractAudio(await downloadWhatsAppVideo(socket, request, message.key, download), range)
+        const confirmed = await sendAudio(socket, chat, audio, message, 'audio/ogg; codecs=opus')
         logAck(request.command, confirmed)
         await react(confirmed ? '✅' : '⚠️')
         return
@@ -99,7 +121,7 @@ export function createMessageHandler({
       }
       const confirmed = request.link
         ? await withVideoLink(request.link, convertAndSend, maxSeconds, startSeconds)
-        : await convertAndSend(await downloadStickerVideo(socket, request, message.key, download), request.video.seconds, startSeconds)
+        : await convertAndSend(await downloadWhatsAppVideo(socket, request, message.key, download), request.video.seconds, startSeconds)
       logAck(request.command, confirmed)
       await Promise.all([react(confirmed ? '✅' : '⚠️'), waitAfterSticker(STICKER_PAUSE_MS)])
     } catch (error) {
