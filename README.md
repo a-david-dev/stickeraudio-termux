@@ -24,6 +24,8 @@ Envía **`/menu`** para ver la ayuda. El bot reacciona con ⏳ mientras conviert
 
 Para convertir un video público de Facebook, Instagram o TikTok, instala `pkg install python-yt-dlp` y usa **`/stl <enlace>`**. También puedes responder al mensaje que contiene el enlace con **`/stl`**. Si un enlace corto no abre, pega el enlace directo al video o reel. El bot descarga los primeros 10 segundos en Termux y usa enlaces que se pueden abrir sin iniciar sesión.
 
+Para usar solo los primeros 4 segundos, escribe **`/stl 4 <enlace>`** o responde al enlace o video con **`/stl 4`**. También puedes poner `/stl 4` en el pie de un video. Puedes indicar un número entero entre 1 y 10. Si omites el número, el bot usa hasta 10 segundos.
+
 La descarga de música en MP3 está pausada.
 
 Los stickers llevan **StickerAudio** como paquete y **david-dev** como autor en sus datos. Puedes personalizarlos al arrancar con `STICKER_PACK_NAME="Mi paquete" STICKER_AUTHOR="Mi nombre" npm start`. WhatsApp decide si muestra esos datos en la información del sticker.

@@ -114,7 +114,7 @@ async function runDownloader(url, extractor, args, downloadError) {
   }
 }
 
-export async function withVideoLink(link, consume) {
+export async function withVideoLink(link, consume, maxSeconds = 10) {
   let url
   try {
     url = await resolveVideoLink(link)
@@ -126,7 +126,7 @@ export async function withVideoLink(link, consume) {
   try {
     const output = join(directory, 'video.mp4')
     const { stdout } = await runDownloader(url, extractors[new URL(url).hostname], [
-      '--max-filesize', '64M', '--download-sections', '*0-10',
+      '--max-filesize', '64M', '--download-sections', `*0-${maxSeconds}`,
       '--format-sort', 'res:720,fps',
       '--format', 'bv*[ext=mp4]+ba[ext=m4a]/b[ext=mp4]',
       '--merge-output-format', 'mp4',

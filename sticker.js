@@ -9,7 +9,7 @@ import { promisify } from 'node:util'
 import WebP from 'node-webpmux'
 
 const exec = promisify(execFile)
-const MAX_SECONDS = 10
+export const MAX_SECONDS = 10
 const MAX_VIDEO_BYTES = 64 * 1024 * 1024
 const MAX_WEBP_BYTES = 500 * 1024
 export const STICKER_SIZE = 512
@@ -46,17 +46,27 @@ export function getCommand(content) {
   const match = commandText?.match(/^\/(stl|musica)(?:\s+([\s\S]+))?$/i)
   if (!match) return
   const command = match[1].toLowerCase()
-  if (match[2]) return { command, link: match[2] }
+  const request = { command }
+  let link = match[2]
+  const duration = command === 'stl' && link?.match(/^([+-]?\d+(?:[.,]\d+)?)(?:\s+([\s\S]+))?$/)
+  if (duration) {
+    const seconds = Number(duration[1])
+    if (!/^\d+$/.test(duration[1]) || seconds < 1 || seconds > MAX_SECONDS) {
+      return { command, error: `Escribe un número entero entre 1 y ${MAX_SECONDS}. Ejemplo: /stl 4 <enlace>.` }
+    }
+    request.maxSeconds = seconds
+    link = duration[2]
+  }
+  if (link) return { ...request, link }
 
   const context = message?.extendedTextMessage?.contextInfo
   const quoted = unwrapMessage(context?.quotedMessage)
   const video = message.videoMessage ?? quoted?.videoMessage
   if (command === 'musica' || !video) {
-    const link = quoted?.conversation?.trim() || quoted?.extendedTextMessage?.text?.trim()
-    return { command, link }
+    return { ...request, link: quoted?.conversation?.trim() || quoted?.extendedTextMessage?.text?.trim() }
   }
-  if (video.viewOnce || video.gifPlayback) return { command }
-  return { command, video, quotedKey: message.videoMessage ? undefined : {
+  if (video.viewOnce || video.gifPlayback) return request
+  return { ...request, video, quotedKey: message.videoMessage ? undefined : {
     id: context.stanzaId,
     participant: context.participant,
     remoteJid: context.remoteJid,
@@ -72,7 +82,7 @@ async function* limitVideo(source) {
   }
 }
 
-export async function convertVideo(source) {
+export async function convertVideo(source, maxSeconds = MAX_SECONDS) {
   const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-'))
   try {
     const input = join(directory, 'input.mp4')
@@ -80,7 +90,7 @@ export async function convertVideo(source) {
     const sticker = join(directory, 'sticker.webp')
     await pipeline(source, limitVideo, createWriteStream(input), { signal: AbortSignal.timeout(60_000) })
 
-    const common = ['-nostdin', '-v', 'error', '-y', '-t', String(MAX_SECONDS), '-f', 'mov', '-i', input]
+    const common = ['-nostdin', '-v', 'error', '-y', '-t', String(maxSeconds), '-f', 'mov', '-i', input]
     const options = { timeout: 60_000 }
     try {
       await exec('ffmpeg', [...common, '-map', '0:a:0', '-vn', '-c:a', 'libopus',

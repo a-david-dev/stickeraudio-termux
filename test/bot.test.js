@@ -7,7 +7,7 @@ function message(id, content, timestamp = 103) {
   return { key: { remoteJid: '123@g.us', id, fromMe: true }, message: content, messageTimestamp: timestamp }
 }
 
-function fixture(sendSticker, download = async () => null, withVideoLink, waitAfterSticker = async () => {}) {
+function fixture(sendSticker, download = async () => null, withVideoLink, waitAfterSticker = async () => {}, convert = async () => null) {
   const actions = []
   const reactionKeys = []
   const socket = {
@@ -24,7 +24,7 @@ function fixture(sendSticker, download = async () => null, withVideoLink, waitAf
     startedAt: 100,
     download,
     withVideoLink,
-    convert: async () => null,
+    convert,
     sendSticker: sendSticker ?? (async () => { actions.push('sticker'); return true }),
     waitAfterSticker,
   })
@@ -207,6 +207,31 @@ test('/stl without a link shows usage', async () => {
   await handle(socket, { type: 'notify', messages: [message('missing-link', { conversation: '/stl' })] })
   assert.equal(actions.length, 1)
   assert.match(actions[0], /Facebook/)
+})
+
+test('/stl applies an optional duration to links, quoted links and video captions', async () => {
+  const link = 'https://www.facebook.com/reel/12345/'
+  const downloads = []
+  const conversions = []
+  const sent = []
+  const { actions, handle, socket } = fixture(async (_socket, _chat, _media, seconds) => {
+    sent.push(seconds)
+    return true
+  }, undefined, async (url, consume, maxSeconds) => {
+    downloads.push([url, maxSeconds])
+    return consume(null, 7)
+  }, undefined, async (_input, maxSeconds) => { conversions.push(maxSeconds) })
+  await handle(socket, { type: 'notify', messages: [
+    message('plain', { conversation: `/stl ${link}` }),
+    message('link', { conversation: `/stl 4 ${link}` }),
+    message('quote', { extendedTextMessage: { text: '/stl 2', contextInfo: { quotedMessage: { conversation: link } } } }),
+    message('video', { videoMessage: { seconds: 2, caption: '/stl 5' } }),
+    message('invalid', { conversation: `/stl 11 ${link}` }),
+  ] })
+  assert.deepEqual(downloads, [[link, 10], [link, 4], [link, 2]])
+  assert.deepEqual(conversions, [10, 4, 2, 5])
+  assert.deepEqual(sent, [7, 4, 2, 2])
+  assert.ok(actions.some((action) => /entre 1 y 10/.test(action)))
 })
 
 test('/musica is paused and leaves the downloader untouched', async () => {
