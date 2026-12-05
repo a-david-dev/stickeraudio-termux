@@ -3,3 +3,9 @@ session/
 session-respaldo-*/
 .env
 *.log
+
+# IntelliJ IDEA
+.idea/
+*.iml
+*.ipr
+*.iws
