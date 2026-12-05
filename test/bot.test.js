@@ -47,15 +47,18 @@ test('recent append commands work once, with reactions on the same command', asy
   assert.deepEqual(reactionKeys, [command.key, command.key])
 })
 
-test('/menu lists the sticker command and ignores unrelated messages', async () => {
+test('/menu groups the commands in one message and ignores unrelated messages', async () => {
   const { actions, handle, socket } = fixture()
   await handle(socket, { type: 'notify', messages: [
     message('unrelated', { conversation: 'hola' }),
     message('menu', { conversation: '/menu' }),
   ] })
   assert.equal(actions.length, 1)
-  assert.match(actions[0], /\/stl.*video/)
-  assert.match(actions[0], /10 segundos/)
+  assert.match(actions[0], /\*Stickers con sonido\*\n\*\/stl\* · Hasta 10 segundos/)
+  assert.match(actions[0], /\*Extraer audio\*\n\*\/audio\* · Audio completo/)
+  assert.match(actions[0], /\/stl 7-14/)
+  assert.match(actions[0], /\/audio 1:20-2:05/)
+  assert.match(actions[0], /\*Cómo usarlo\*/)
   assert.doesNotMatch(actions[0], /\/musica/)
 })
 

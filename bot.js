@@ -11,15 +11,28 @@ const MUSIC_HELP = 'Escribe /musica <enlace> o responde con /musica a un enlace 
 const MAX_WAITING = 10
 const STICKER_PAUSE_MS = 60_000
 const MENU = [
-  '🎬 *StickerAudio*\n',
-  `*/stl* — Crea un sticker de hasta ${MAX_SECONDS} segundos de un video de WhatsApp o de un enlace público de Facebook, Instagram o TikTok.`,
-  '*/stl 4* — Usa los primeros 4 segundos. Con un enlace directo, escribe */stl 4 <enlace>.*',
-  '*/stl 7-14* — Usa desde el segundo 7 hasta el 14. También puedes escribir */stl 7-14 <enlace>.*',
-  '*/audio* — Extrae el sonido de un video adjunto o de un enlace público de Facebook, Instagram o TikTok. Responde al video o enlace, o escribe */audio <enlace>.*',
-  '*/audio 1:20-2:05* — Extrae solo ese tramo. Puedes agregar el enlace al final.',
-  'Después de enviar un sticker, el bot espera 1 minuto antes de procesar el siguiente.',
-  ...(MUSIC_ENABLED ? ['*/musica <enlace>* — Envía un MP3.'] : []),
-  '\n⏳ En espera o convirtiendo · ✅ Aceptado por WhatsApp · ⚠️ Sin confirmación · ❌ Error',
+  '🎬 *StickerAudio*',
+  '',
+  '*Stickers con sonido*',
+  `*/stl* · Hasta ${MAX_SECONDS} segundos`,
+  '*/stl 4* · Primeros 4 segundos',
+  '*/stl 7-14* · Del segundo 7 al 14',
+  '',
+  '*Extraer audio*',
+  '*/audio* · Audio completo',
+  '*/audio 1:20-2:05* · Solo ese tramo',
+  ...(MUSIC_ENABLED ? ['*/musica <enlace>* · Audio en MP3'] : []),
+  '',
+  '*Cómo usarlo*',
+  '• Responde a un video o a un enlace.',
+  '• También puedes usar el pie del video.',
+  '• Para pegar un enlace, ponlo al final.',
+  '  */stl 4 <enlace>*',
+  'Facebook · Instagram · TikTok',
+  '',
+  '⏳ En cola o convirtiendo',
+  '✅ Aceptado · ⚠️ Sin confirmar · ❌ Error',
+  'Pausa de 1 minuto entre stickers.',
 ].join('\n')
 
 function logAck(command, confirmed) {
