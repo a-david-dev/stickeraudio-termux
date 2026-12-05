@@ -32,6 +32,8 @@ Para extraer el audio de un video de WhatsApp, responde al video con **`/audio`*
 
 Para elegir un tramo, usa **`/audio 1:20-2:05 <enlace>`** o **`/audio 7-14`** al responder al video o enlace. Los tiempos pueden ser segundos enteros o minutos y segundos (`m:ss`). Si omites el tramo, el bot extrae el audio completo.
 
+Para recibir el audio como **archivo MP3** (192 kbps, con reproductor de música y barra de progreso) en lugar de nota de voz, agrega `mp3` al comando: **`/audio mp3 <enlace>`**, **`/audio mp3 30-60 <enlace>`** o **`/audio mp3`** respondiendo al video. Funciona igual con Suno, con videos y con enlaces de Facebook, Instagram o TikTok.
+
 Para descargar una canción de Suno, envía su enlace (`suno.com/song/...`) directo en el chat o usa **`/audio <enlace>`**, también respondiendo al mensaje con el enlace. El bot lee la página de la canción, pide la licencia anónima de reproducción, descifra el audio y lo envía como audio de WhatsApp con los mismos tramos de `/audio`. No necesita yt-dlp ni sesión de Suno; solo FFmpeg, como el resto de los audios.
 
 Para cambiar el sonido de un video de WhatsApp, escribe **`/reemplazar`** en su pie o responde al video con ese comando. Luego responde al **video original** con un audio o una nota de voz en los próximos 5 minutos. El bot devuelve un MP4 con la imagen original. Si el audio es más largo, lo corta al final del video. Si es más corto, completa con silencio. Se aceptan audios de hasta 15 MB y videos de hasta 64 MB.

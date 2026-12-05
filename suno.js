@@ -123,8 +123,8 @@ export async function decryptSunoMedia(encrypted, license, songId) {
   }
 }
 
-/** Descarga una canción pública de Suno y la devuelve como Ogg/Opus. */
-export async function downloadSunoAudio(link, range, { request = fetch, extractAudio = extractAudioFile } = {}) {
+/** Descarga una canción pública de Suno; Ogg/Opus por defecto o MP3 con { mp3: true }. */
+export async function downloadSunoAudio(link, range, { request = fetch, extractAudio = extractAudioFile, mp3 = false } = {}) {
   const songId = parseSunoLink(link)
   if (!songId) throw new Error(SUNO_LINK_HELP)
   console.log(`[suno] Leyendo la canción ${songId}.`)
@@ -137,7 +137,7 @@ export async function downloadSunoAudio(link, range, { request = fetch, extractA
   try {
     const input = join(directory, 'suno.m4a')
     await writeFile(input, media)
-    return await extractAudio(input, directory, range)
+    return await extractAudio(input, directory, range, { mp3 })
   } finally {
     await rm(directory, { recursive: true, force: true })
   }

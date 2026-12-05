@@ -342,6 +342,52 @@ test('/audio downloads Suno songs from the command, a bare link and a range', as
   assert.equal(actions.filter((action) => action === '✅').length, 3)
 })
 
+test('/audio mp3 converts with the mp3 option and sends the file as audio/mpeg', async () => {
+  const actions = []
+  const sound = Buffer.from('mp3')
+  const song = 'https://suno.com/song/d00d4c1f-3f19-4ffe-a0c5-5911cbb911ee'
+  const link = 'https://www.facebook.com/reel/123/'
+  const socket = {
+    async sendMessage(_chat, payload) { actions.push(payload.react?.text ?? payload.text) },
+  }
+  const handle = createMessageHandler({
+    download: async (input) => input,
+    extractAudio: async (_input, range, options) => {
+      assert.deepEqual(options, { mp3: true })
+      actions.push(`extract ${range ? `${range.startSeconds}-${range.startSeconds + range.maxSeconds} mp3` : 'mp3'}`)
+      return sound
+    },
+    downloadSuno: async (url, range, options) => {
+      assert.equal(url, song)
+      assert.deepEqual(options, { mp3: true })
+      actions.push(`suno ${range ? `${range.startSeconds}-${range.startSeconds + range.maxSeconds} mp3` : 'mp3'}`)
+      return sound
+    },
+    downloadLinkAudio: async (url, range, options) => {
+      assert.equal(url, link)
+      assert.deepEqual(options, { mp3: true })
+      actions.push(`link ${range ? `${range.startSeconds}-${range.startSeconds + range.maxSeconds} mp3` : 'mp3'}`)
+      return sound
+    },
+    sendAudio: async (_socket, _chat, audio, _quoted, mimetype) => {
+      assert.equal(audio, sound)
+      assert.equal(mimetype, 'audio/mpeg')
+      actions.push('send')
+      return true
+    },
+  })
+  await handle(socket, { type: 'notify', messages: [
+    message('suno-mp3', { conversation: `/audio mp3 ${song}` }),
+    message('suno-mp3-range', { conversation: `/audio 1:20-2:05 mp3 ${song}` }),
+    message('link-mp3', { conversation: `/audio mp3 ${link}` }),
+    message('video-mp3', { videoMessage: { seconds: 17, caption: '/audio mp3' } }),
+  ] })
+  assert.deepEqual(actions.filter((action) => /^(suno|link|extract)/.test(action)),
+    ['suno mp3', 'suno 80-125 mp3', 'link mp3', 'extract mp3'])
+  assert.equal(actions.filter((action) => action === 'send').length, 4)
+  assert.equal(actions.filter((action) => action === '✅').length, 4)
+})
+
 test('/stl selects the requested range once for both linked and attached videos', async () => {
   const link = 'https://www.facebook.com/reel/12345/'
   const downloads = []

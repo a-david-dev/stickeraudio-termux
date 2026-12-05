@@ -92,6 +92,26 @@ test('downloadSunoAudio reads the page, requests the license and converts the de
   ])
 })
 
+test('downloadSunoAudio forwards the mp3 option to the extractor', async () => {
+  const media = fakeMp4()
+  const { license, encrypted } = await buildLicense(songId, media)
+  const request = async (url) => url === song
+    ? new Response(`\\"media_urls\\":[{\\"url\\":\\"https://cdn.test/1/clip/${songId}.m4a\\"`)
+    : url === 'https://suno.com/a/api/mango/rights'
+      ? new Response(JSON.stringify(license))
+      : new Response(encrypted)
+  const passed = []
+  await downloadSunoAudio(song, undefined, {
+    request,
+    mp3: true,
+    extractAudio: async (input, directory, range, options) => {
+      passed.push([range, options])
+      return Buffer.from('mp3')
+    },
+  })
+  assert.deepEqual(passed, [[undefined, { mp3: true }]])
+})
+
 test('downloadSunoAudio rejects oversized songs before reading them', async () => {
   const request = async () => new Response('x', { headers: { 'content-length': String(33 * 1024 * 1024) } })
   await assert.rejects(

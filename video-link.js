@@ -168,14 +168,14 @@ async function withDownloadedAudio(url, consume, youtube = false) {
   }
 }
 
-export async function downloadLinkAudio(link, range) {
+export async function downloadLinkAudio(link, range, { mp3 = false } = {}) {
   let url
   try {
     url = await resolveVideoLink(link)
   } catch (error) {
     throw new Error(error.message === LINK_HELP ? AUDIO_LINK_HELP : AUDIO_DOWNLOAD_ERROR)
   }
-  return withDownloadedAudio(url, (input, directory) => extractAudioFile(input, directory, range))
+  return withDownloadedAudio(url, (input, directory) => extractAudioFile(input, directory, range, { mp3 }))
 }
 
 export async function withMusicAudio(link, consume) {

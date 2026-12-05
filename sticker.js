@@ -44,6 +44,15 @@ function timestampSeconds(text) {
   return text.split(':').reduce((seconds, part) => seconds * 60 + Number(part), 0)
 }
 
+// "/audio mp3 …" pide el audio como archivo MP3 en lugar de nota de voz Ogg.
+// El token puede ir antes o después del tramo y solo se quita si va suelto,
+// así nunca altera un enlace. Devuelve [hubo_bandera, texto_restante].
+function takeMp3Flag(text) {
+  if (!text) return [false, text]
+  const stripped = text.replace(/(?:^|\s)mp3(?=\s|$)/i, '').replace(/^\s+/, '')
+  return [stripped !== text, stripped]
+}
+
 export function getCommand(content) {
   const message = unwrapMessage(content)
   const audio = message?.audioMessage
@@ -63,6 +72,8 @@ export function getCommand(content) {
   const command = match[1].toLowerCase()
   const request = { command }
   let link = match[2]
+  let wantsMp3 = false
+  if (command === 'audio') [wantsMp3, link] = takeMp3Flag(link)
   if (command === 'audio' && /^[+\-\d]/.test(link ?? '')) {
     const range = link.match(/^(\d+(?::[0-5]\d)?)\s*-\s*(\d+(?::[0-5]\d)?)(?:\s+([\s\S]+))?$/)
     const start = range ? timestampSeconds(range[1]) : NaN
@@ -73,6 +84,9 @@ export function getCommand(content) {
     request.startSeconds = start
     request.maxSeconds = end - start
     link = range[3]
+    const [rangeMp3, rest] = takeMp3Flag(link)
+    wantsMp3 ||= rangeMp3
+    link = rest
   }
   const duration = command === 'stl' && link?.match(/^([+-]?\d+(?:[.,]\d+)?)(?:\s*-\s*([+-]?\d+(?:[.,]\d+)?))?(?:\s+([\s\S]+))?$/)
   if (duration) {
@@ -92,6 +106,7 @@ export function getCommand(content) {
     }
     link = duration[3]
   }
+  if (wantsMp3) request.mp3 = true
   if (link) return { ...request, link }
 
   const context = message?.extendedTextMessage?.contextInfo
@@ -129,10 +144,9 @@ async function withVideoFile(source, convert) {
   }
 }
 
-async function writeOpus(inputArgs, audio, audioArgs) {
+async function writeAudio(inputArgs, audio, encoderArgs) {
   try {
-    return await exec('ffmpeg', [...inputArgs, '-map', '0:a:0', '-vn', '-c:a', 'libopus',
-      '-ar', '48000', ...audioArgs, audio], ffmpegOptions)
+    return await exec('ffmpeg', [...inputArgs, '-map', '0:a:0', '-vn', ...encoderArgs, audio], ffmpegOptions)
   } catch (error) {
     if (error.stderr?.includes('matches no streams')) throw new Error('El video debe tener una pista de audio.')
     if (error.stderr?.includes('Output file is empty')) throw new Error('El tramo indicado no contiene audio. Revisa el inicio y el fin.')
@@ -140,18 +154,27 @@ async function writeOpus(inputArgs, audio, audioArgs) {
   }
 }
 
-export async function extractAudioFile(input, directory, range) {
-  const audio = join(directory, 'audio.ogg')
+function writeOpus(inputArgs, audio, audioArgs) {
+  return writeAudio(inputArgs, audio, ['-c:a', 'libopus', '-ar', '48000', ...audioArgs])
+}
+
+// El mismo encoder que /musica (libmp3lame), a 192k para música completa.
+const MP3_ENCODER_ARGS = ['-c:a', 'libmp3lame', '-b:a', '192k', '-ac', '2']
+
+export async function extractAudioFile(input, directory, range, { mp3 = false } = {}) {
+  const audio = join(directory, mp3 ? 'audio.mp3' : 'audio.ogg')
   const format = input.endsWith('.webm') ? 'matroska' : 'mov'
   const trim = range ? ['-abort_on', 'empty_output', '-ss', String(range.startSeconds), '-t', String(range.maxSeconds)] : []
-  await writeOpus(['-nostdin', '-v', 'error', '-y', ...trim, '-f', format, '-i', input], audio,
-    ['-b:a', '64k', '-ac', '2', '-application', 'audio', '-fs', String(MAX_AUDIO_BYTES)])
+  const encoder = mp3 ? MP3_ENCODER_ARGS
+    : ['-c:a', 'libopus', '-ar', '48000', '-b:a', '64k', '-ac', '2', '-application', 'audio']
+  await writeAudio(['-nostdin', '-v', 'error', '-y', ...trim, '-f', format, '-i', input], audio,
+    [...encoder, '-fs', String(MAX_AUDIO_BYTES)])
   if ((await stat(audio)).size >= MAX_AUDIO_BYTES) throw new Error('El audio supera 15 MB. Prueba con un video más corto.')
   return readFile(audio)
 }
 
-export function extractVideoAudio(source, range) {
-  return withVideoFile(source, (input, directory) => extractAudioFile(input, directory, range))
+export function extractVideoAudio(source, range, options) {
+  return withVideoFile(source, (input, directory) => extractAudioFile(input, directory, range, options))
 }
 
 export function withReplacedVideoAudio(source, downloadAudio, consume) {

@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
 import { createReadStream } from 'node:fs'
-import { mkdtemp, rm, writeFile } from 'node:fs/promises'
+import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test } from 'node:test'
@@ -19,6 +19,22 @@ test('only /stl selects a regular video', () => {
   assert.equal(getCommand({ conversation: '/otro' }), undefined)
   reply.extendedTextMessage.contextInfo.quotedMessage = { viewOnceMessageV2: { message: { videoMessage: video } } }
   assert.equal(getCommand(reply).video, undefined)
+})
+
+test('/audio accepts an mp3 flag before or after the range without touching the link', () => {
+  const link = 'https://suno.com/song/d00d4c1f-3f19-4ffe-a0c5-5911cbb911ee'
+  assert.deepEqual(getCommand({ conversation: `/audio mp3 ${link}` }), { command: 'audio', mp3: true, link })
+  assert.deepEqual(getCommand({ conversation: `/audio MP3 ${link}` }), { command: 'audio', mp3: true, link })
+  assert.deepEqual(getCommand({ conversation: `/audio mp3 1:20-2:05 ${link}` }), {
+    command: 'audio', mp3: true, startSeconds: 80, maxSeconds: 45, link,
+  })
+  assert.deepEqual(getCommand({ conversation: `/audio 1:20-2:05 mp3 ${link}` }), {
+    command: 'audio', mp3: true, startSeconds: 80, maxSeconds: 45, link,
+  })
+  assert.deepEqual(getCommand({ conversation: `/audio ${link}` }), { command: 'audio', link })
+  assert.equal(getCommand({ conversation: `/audio https://mp3.example.test/song` }).link, 'https://mp3.example.test/song')
+  const reply = { extendedTextMessage: { text: '/audio mp3', contextInfo: { quotedMessage: { videoMessage: video } } } }
+  assert.deepEqual(getCommand(reply).mp3, true)
 })
 
 test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (t) => {
@@ -67,6 +83,36 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
     const excerptGranule = excerpt.readBigUInt64LE(excerpt.lastIndexOf('OggS') + 6)
     assert.ok(excerptGranule >= 96000n && excerptGranule < 97000n)
     await assert.rejects(extractVideoAudio(createReadStream(input), { startSeconds: 20, maxSeconds: 2 }), /tramo indicado/)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
+test('extractVideoAudio can return an MP3 file instead of Ogg Opus', async (t) => {
+  try { await exec('ffmpeg', ['-version']) } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('FFmpeg is not installed')
+    throw error
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'stickeraudio-fixture-'))
+  try {
+    const input = join(dir, 'video.mp4')
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=15',
+      '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000', '-t', '12', '-c:v', 'mpeg4', '-c:a', 'aac', input])
+    const excerpt = await extractVideoAudio(createReadStream(input), { startSeconds: 7, maxSeconds: 2 }, { mp3: true })
+
+    const output = join(dir, 'excerpt.mp3')
+    await writeFile(output, excerpt)
+    // Decodificar a null valida el archivo completo y deja la información del flujo en stderr.
+    const { stderr } = await exec('ffmpeg', ['-hide_banner', '-i', output, '-f', 'null', '-'])
+    assert.match(stderr, /Stream #0:0.*Audio: mp3(?: \([a-z0-9]+\))?, 48000 Hz, stereo, [a-z0-9]+, 192 kb\/s/)
+    const sync = excerpt.indexOf(0xff)
+    assert.ok(sync !== -1 && (excerpt[sync + 1] & 0xe0) === 0xe0, 'el MP3 debe empezar con una trama MPEG válida')
+
+    // Al decodificar de vuelta a WAV el tramo de 2 s debe pesar ~384 000 bytes (48 kHz estéreo 16 bits).
+    const wav = join(dir, 'check.wav')
+    await exec('ffmpeg', ['-v', 'error', '-i', output, '-c:a', 'pcm_s16le', wav])
+    const wavBytes = (await stat(wav)).size
+    assert.ok(Math.abs(wavBytes - 44 - 2 * 192_000) < 19_200, `Duración inesperada: ${wavBytes} bytes de WAV`)
   } finally {
     await rm(dir, { recursive: true, force: true })
   }
