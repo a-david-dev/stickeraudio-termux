@@ -118,6 +118,33 @@ test('extractVideoAudio can return an MP3 file instead of Ogg Opus', async (t) =
   }
 })
 
+test('grainy social videos keep a higher profile after denoising', async (t) => {
+  try { await exec('ffmpeg', ['-version']) } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('FFmpeg is not installed')
+    throw error
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'stickeraudio-fixture-'))
+  try {
+    // Video tipo red social: 10 s verticales, con grano y recompresión agresiva.
+    const input = join(dir, 'video.mp4')
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=720x1280:rate=30',
+      '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000', '-t', '10',
+      '-vf', 'noise=alls=14:allf=t', '-c:v', 'libx264', '-crf', '28', '-c:a', 'aac', input])
+    const { webp } = await convertVideo(createReadStream(input))
+    assert.ok(webp.length <= 500 * 1024, `el WebP mide ${webp.length} bytes`)
+    let frames = 0
+    for (let offset = 12; offset + 8 <= webp.length;) {
+      const length = webp.readUInt32LE(offset + 4)
+      if (webp.toString('ascii', offset, offset + 4) === 'ANMF') frames++
+      offset += 8 + length + (length % 2)
+    }
+    // Sin denoise la escalera caía a 8 fps (80 cuadros); con él gana 10 fps.
+    assert.ok(frames >= 90, `cuadros: ${frames}`)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('portrait and landscape videos fill the sticker canvas without black corners', async (t) => {
   try { await exec('ffmpeg', ['-version']) } catch (error) {
     if (error.code === 'ENOENT') return t.skip('FFmpeg is not installed')

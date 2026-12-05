@@ -2,6 +2,8 @@
 
 Bot de WhatsApp que convierte los primeros 10 segundos de un video en un sticker animado de 512 × 512 píxeles con su audio. FFmpeg hace la conversión en el teléfono e intenta conservar hasta 15 cuadros por segundo dentro del límite de 500 KB por WebP. Baileys usa la conexión de WhatsApp para descargar el video y enviar el sticker.
 
+Para mejorar la calidad de los stickers de enlaces, la conversión aplica un denoise suave (`hqdn3d`) que elimina el grano típico de los videos recomprimidos de redes sociales — ese grano consumía el presupuesto del WebP y hacía caer la calidad a 128 px y 5 fps. La escalera de perfiles también se rebalanceó: rellena el salto entre 416 y 256 px y, al final, baja los cuadros por segundo manteniendo la resolución en vez de colapsar todos los ajustes a la vez. Para los stickers más fluidos, usa un tramo corto (`/stl 4 <enlace>`): un sticker de 4 s mantiene 15 fps a resolución completa.
+
 ## Instalar en Termux
 
 Si ya tienes Node.js 22 o superior y npm, usa esa instalación.
