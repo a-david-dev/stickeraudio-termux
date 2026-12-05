@@ -311,6 +311,37 @@ test('/audio extracts attached videos, quoted videos and public video links', as
   assert.ok(actions.slice(16).some((action) => /inicio.*fin/.test(action)))
 })
 
+test('/audio downloads Suno songs from the command, a bare link and a range', async () => {
+  const actions = []
+  const sound = Buffer.from('opus')
+  const song = 'https://suno.com/song/d00d4c1f-3f19-4ffe-a0c5-5911cbb911ee'
+  const socket = {
+    async sendMessage(_chat, payload) { actions.push(payload.react?.text ?? payload.text) },
+  }
+  const handle = createMessageHandler({
+    downloadSuno: async (url, range) => {
+      assert.equal(url.split('?')[0], song)
+      actions.push(`suno ${range ? `${range.startSeconds}-${range.startSeconds + range.maxSeconds}` : 'completo'}`)
+      return sound
+    },
+    downloadLinkAudio: async () => assert.fail('los enlaces de Suno no pasan por yt-dlp'),
+    sendAudio: async (_socket, _chat, audio, _quoted, mimetype) => {
+      assert.equal(audio, sound)
+      assert.equal(mimetype, 'audio/ogg; codecs=opus')
+      actions.push('audio')
+      return true
+    },
+  })
+  await handle(socket, { type: 'notify', messages: [
+    message('suno-command', { conversation: `/audio ${song}` }),
+    message('suno-bare', { conversation: `${song}?sh=abc123` }),
+    message('suno-range', { conversation: `/audio 1:20-2:05 ${song}` }),
+  ] })
+  assert.deepEqual(actions.filter((action) => action.startsWith('suno')), ['suno completo', 'suno completo', 'suno 80-125'])
+  assert.equal(actions.filter((action) => action === 'audio').length, 3)
+  assert.equal(actions.filter((action) => action === '✅').length, 3)
+})
+
 test('/stl selects the requested range once for both linked and attached videos', async () => {
   const link = 'https://www.facebook.com/reel/12345/'
   const downloads = []

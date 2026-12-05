@@ -22,7 +22,7 @@ const AUDIO_LINK_HELP = 'Escribe /audio seguido de un enlace público a un video
 const AUDIO_DOWNLOAD_ERROR = 'No pude descargar el audio desde ese enlace. Prueba con un video público que tenga sonido.'
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024
 
-function secureUrl(link) {
+export function secureUrl(link) {
   if (!link || /\s/.test(link)) return
   let url
   try { url = new URL(link) } catch { return }

@@ -1,11 +1,12 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { downloadContentFromMessage, jidNormalizedUser } from '@whiskeysockets/baileys'
+import { downloadSunoAudio as openSunoAudio, parseSunoLink } from './suno.js'
 import { downloadLinkAudio as openLinkAudio, withMusicAudio as openMusicAudio, withVideoLink as openVideoLink } from './video-link.js'
 import { convertVideo, extractVideoAudio, getCommand, MAX_SECONDS, withReplacedVideoAudio } from './sticker.js'
 import { downloadWhatsAppVideo, sendAudio as sendWhatsAppAudio, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
 const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>. Usa /stl 4 para los primeros 4 segundos o /stl 7-14 para elegir un tramo.'
-const AUDIO_HELP = 'Responde a un video o enlace con /audio. También puedes escribir /audio en el pie del video o usar /audio <enlace> con Facebook, Instagram o TikTok.'
+const AUDIO_HELP = 'Responde a un video o enlace con /audio. También puedes escribir /audio en el pie del video o usar /audio <enlace> con Facebook, Instagram, TikTok o una canción de Suno. El enlace de Suno también funciona solo.'
 const REPLACE_HELP = 'Escribe /reemplazar en el pie de un video o como respuesta a ese video.'
 const REPLACE_WINDOW_MS = 5 * 60_000
 const MAX_VIDEO_SELECTIONS = 32
@@ -24,6 +25,7 @@ const MENU = [
   '*Extraer audio*',
   '*/audio* · Audio completo',
   '*/audio 1:20-2:05* · Solo ese tramo',
+  '*Suno* · Envía el enlace de la canción.',
   ...(MUSIC_ENABLED ? ['*/musica <enlace>* · Audio en MP3'] : []),
   '',
   '*Cambiar audio de un video*',
@@ -52,6 +54,7 @@ export function createMessageHandler({
   withVideoLink = openVideoLink,
   withMusicAudio = openMusicAudio,
   downloadLinkAudio = openLinkAudio,
+  downloadSuno = openSunoAudio,
   convert = convertVideo,
   extractAudio = extractVideoAudio,
   replaceAudio = withReplacedVideoAudio,
@@ -160,13 +163,16 @@ export function createMessageHandler({
         return
       }
       if (audioOnly) {
-        console.log('[audio] Descargando el video y extrayendo el audio.')
+        const suno = Boolean(request.link && parseSunoLink(request.link))
+        console.log(suno ? '[audio] Descargando la canción de Suno.' : '[audio] Descargando el video y extrayendo el audio.')
         const range = request.maxSeconds === undefined ? undefined : {
           startSeconds: request.startSeconds,
           maxSeconds: request.maxSeconds,
         }
         const audio = request.link
-          ? await downloadLinkAudio(request.link, range)
+          ? (suno
+              ? await downloadSuno(request.link, range)
+              : await downloadLinkAudio(request.link, range))
           : await extractAudio(await downloadWhatsAppVideo(socket, request, message.key, download), range)
         const confirmed = await sendAudio(socket, chat, audio, message, 'audio/ogg; codecs=opus')
         logAck(request.command, confirmed)

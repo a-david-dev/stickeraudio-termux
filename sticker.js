@@ -53,6 +53,11 @@ export function getCommand(content) {
   const text = message?.conversation ?? message?.extendedTextMessage?.text ?? message?.videoMessage?.caption
   const commandText = text?.trim()
   if (/^[/.]menu$/i.test(commandText ?? '')) return { command: 'menu' }
+  // Un enlace de Suno enviado solo basta para pedir el audio; el identificador
+  // se revalida al descargar. La forma ancla evita enlaces con texto adicional.
+  if (/^https:\/\/(?:www\.)?suno\.com\/song\/[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}\/?(?:\?|$)/i.test(commandText ?? '')) {
+    return { command: 'audio', link: commandText }
+  }
   const match = commandText?.match(/^\/(stl|musica|audio|reemplazar)(?:\s+([\s\S]+))?$/i)
   if (!match) return
   const command = match[1].toLowerCase()
