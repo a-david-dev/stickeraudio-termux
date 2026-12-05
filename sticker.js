@@ -99,6 +99,7 @@ export async function convertVideo(source) {
       [8, 22, 128],
       [5, 25, 128],
     ]
+    let colorFilter = ''
     for (const [fps, quality, resolution] of profiles) {
       const filter = [
         `fps=${fps}`,
@@ -107,8 +108,21 @@ export async function convertVideo(source) {
         `scale=${STICKER_SIZE}:${STICKER_SIZE}`,
         'setsar=1',
       ].join(',')
-      await exec('ffmpeg', [...common, '-map', '0:v:0', '-an', '-vf', filter,
+      const encode = () => exec('ffmpeg', [...common, '-map', '0:v:0', '-an', '-vf', colorFilter + filter,
         '-c:v', 'libwebp_anim', '-quality', String(quality), '-loop', '0', sticker], options)
+      try {
+        await encode()
+      } catch (error) {
+        const inputColor = error.stderr?.match(/Unsupported input[^\n]*? prim:(\S+) trc:(\S+) ->/)
+        if (colorFilter || !inputColor) throw error
+        const [, primaries, transfer] = inputColor
+        const reset = []
+        if (primaries === 'reserved') reset.push('color_primaries=unknown')
+        if (transfer === 'reserved') reset.push('color_trc=unknown')
+        if (reset.length === 0) throw error
+        colorFilter = `setparams=${reset.join(':')},`
+        await encode()
+      }
       if ((await stat(sticker)).size > MAX_WEBP_BYTES) continue
       const webp = await creditSticker(await readFile(sticker))
       if (webp.length <= MAX_WEBP_BYTES) return { webp, ogg: await readFile(audio) }
