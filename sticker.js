@@ -221,14 +221,43 @@ export function withReplacedVideoAudio(source, downloadAudio, consume) {
 // que se comía el presupuesto de los 500 KB del WebP.
 const DENOISE_FILTER = 'hqdn3d=1.5:1.2:4:4'
 
+/** Forma de onda de 64 barras (0-100, pico = 100) que WhatsApp dibuja en el audio del sticker. */
+export async function computeAudioWaveform(oggFile, bars = 64) {
+  try {
+    const { stdout } = await exec('ffmpeg', ['-nostdin', '-v', 'error', '-i', oggFile,
+      '-map', '0:a:0', '-vn', '-ac', '1', '-ar', '48000', '-f', 's16le', 'pipe:1'],
+      { timeout: 30_000, maxBuffer: 16 * 1024 * 1024, encoding: 'buffer' })
+    const samples = Math.floor(stdout.length / 2)
+    if (!samples) return undefined
+    const levels = new Array(bars).fill(0)
+    const perBar = Math.max(1, Math.floor(samples / bars))
+    for (let bar = 0; bar < bars; bar++) {
+      const from = bar * perBar
+      const to = Math.min(samples, from + perBar)
+      let sum = 0
+      for (let i = from; i < to; i++) sum += Math.abs(stdout.readInt16LE(i * 2))
+      levels[bar] = to > from ? sum / (to - from) : 0
+    }
+    const peak = Math.max(...levels) || 1
+    return Uint8Array.from(levels.map((level) => Math.round((level / peak) * 100)))
+  } catch (error) {
+    console.error('[sticker] No pude calcular la forma de onda:', error.message)
+    return undefined
+  }
+}
+
 export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0) {
   return withVideoFile(source, async (input, directory) => {
     const audio = join(directory, 'audio.ogg')
     const sticker = join(directory, 'sticker.webp')
     const seek = startSeconds ? ['-ss', String(startSeconds)] : []
     const common = ['-nostdin', '-v', 'error', '-y', ...seek, '-t', String(maxSeconds), '-f', 'mov', '-i', input]
+    // La higiene de timestamps (first_pts=0 + make_zero) y el retirar metadatos
+    // son requisito del reproductor de WhatsApp: sin ella el audio del sticker
+    // puede llegar sin poder reproducirse.
     const { stdout } = await writeOpus([...common, '-progress', 'pipe:1'], audio,
-      ['-b:a', '32k', '-ac', '1', '-application', 'voip'])
+      ['-af', 'aresample=48000:first_pts=0', '-map_metadata', '-1', '-avoid_negative_ts', 'make_zero',
+        '-b:a', '32k', '-ac', '1', '-application', 'audio'])
     const lastTime = [...stdout.matchAll(/^out_time_us=(\d+)\r?$/gm)].at(-1)
     const durationSeconds = lastTime ? Number(lastTime[1]) / 1_000_000 : undefined
 
@@ -271,7 +300,10 @@ export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0)
       if ((await stat(sticker)).size > MAX_WEBP_BYTES) continue
       const ogg = await readFile(audio)
       const webp = await creditSticker(await readFile(sticker), ogg)
-      if (webp.length <= MAX_WEBP_BYTES) return { webp, ogg, durationSeconds }
+      if (webp.length <= MAX_WEBP_BYTES) {
+        const waveform = await computeAudioWaveform(audio)
+        return { webp, ogg, waveform, durationSeconds }
+      }
     }
     throw new Error('El sticker supera 500 KB. Prueba con un video más corto.')
   })

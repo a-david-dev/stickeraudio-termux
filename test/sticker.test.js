@@ -47,7 +47,10 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
   try {
     const input = join(dir, 'video.mp4')
     await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=15', '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000', '-t', '12', '-c:v', 'mpeg4', '-c:a', 'aac', input])
-    const { webp, ogg, durationSeconds } = await convertVideo(createReadStream(input))
+    const { webp, ogg, waveform, durationSeconds } = await convertVideo(createReadStream(input))
+    assert.equal(waveform?.length, 64)
+    assert.ok(Math.max(...waveform) === 100)
+    assert.ok([...waveform].every((level) => level >= 0 && level <= 100))
     assert.equal(webp.toString('ascii', 8, 12), 'WEBP')
     assert.ok(webp.length <= 500 * 1024)
     let durationMs = 0

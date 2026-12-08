@@ -73,74 +73,93 @@ export async function sendAudio(socket, chat, audio, quoted, mimetype = 'audio/m
   })
 }
 
-// Basado en el formato de sticker con sonido de NaufraBot Base.
-function varint(value) {
-  const bytes = []
-  while (value > 127) {
-    bytes.push((value & 127) | 128)
-    value = Math.floor(value / 128)
+// Stickers con sonido: WhatsApp los envía como un StickerMessage normal cuyo
+// campo 26 (que Baileys no conoce) lleva un AudioMessage completo. El audio se
+// registra por el fileSha256 del sticker y el parche de StickerMessage.encode lo
+// agrega en cada codificación — incluidas las re-cifradas que WhatsApp pide
+// cuando a algún receptor le falla el descifrado (sin esto, el reenvío llega mudo).
+const AUDIO_ATTACHMENT_TTL_MS = 60 * 60 * 1000
+const MAX_AUDIO_ATTACHMENTS = 200
+const audioAttachments = new Map()
+const SOUND_PATCH = Symbol.for('stickeraudio.sticker-encode')
+
+const attachmentKey = (fileSha256) => Buffer.from(fileSha256).toString('base64')
+
+export function attachStickerAudio(fileSha256, audioBytes) {
+  const key = attachmentKey(fileSha256)
+  audioAttachments.delete(key)
+  audioAttachments.set(key, { bytes: Buffer.from(audioBytes), at: Date.now() })
+  while (audioAttachments.size > MAX_AUDIO_ATTACHMENTS) {
+    audioAttachments.delete(audioAttachments.keys().next().value)
   }
-  return Buffer.from([...bytes, value])
 }
 
-function field(number, bytes) {
-  return Buffer.concat([varint(number * 8 + 2), varint(bytes.length), bytes])
+function registeredAudioFor(fileSha256) {
+  const key = attachmentKey(fileSha256)
+  const entry = audioAttachments.get(key)
+  if (!entry) return undefined
+  if (Date.now() - entry.at > AUDIO_ATTACHMENT_TTL_MS) {
+    audioAttachments.delete(key)
+    return undefined
+  }
+  return entry.bytes
 }
 
-export function encodeSoundSticker(sticker, audio) {
-  const animation = proto.Message.StickerMessage.encode(sticker).finish()
-  const sound = proto.Message.AudioMessage.encode(audio).finish()
-  // Dentro del StickerMessage el audio (26) viaja junto a premium (24 = 0) y
-  // emojis (25 = 🔊): el cliente los usa para mostrar el botón de sonido.
-  const premium = Buffer.concat([varint(24 << 3), varint(0)])
-  const emojis = field(25, Buffer.from('🔊', 'utf8'))
-  const withAudio = Buffer.concat([animation, premium, emojis, field(26, sound)])
-  return field(134, field(1, field(26, withAudio)))
-}
-
-// Baileys rc14 todavía no expone audioStickerMessage en su esquema.
+// Parchea StickerMessage.encode para que el audio registrado acompañe al sticker
+// cada vez que Baileys lo codifique. Seguro llamarlo más de una vez.
 export function enableSoundStickerEncoding() {
-  const encode = proto.Message.encode.bind(proto.Message)
-  const writer = (bytes) => ({ finish: () => bytes })
-
-  proto.Message.encode = function (message, output) {
-    if (!output && message?.soundStickerBytes) return writer(message.soundStickerBytes)
-    const device = message?.deviceSentMessage
-    if (!output && device?.message?.soundStickerBytes) {
-      const { deviceSentMessage, ...rest } = message
-      const encoded = encode(rest).finish()
-      const wrapper = [field(2, device.message.soundStickerBytes)]
-      if (device.destinationJid) wrapper.unshift(field(1, Buffer.from(device.destinationJid)))
-      if (device.phash) wrapper.push(field(3, Buffer.from(device.phash)))
-      return writer(Buffer.concat([encoded, field(31, Buffer.concat(wrapper))]))
+  const StickerMessage = proto.Message.StickerMessage
+  if (StickerMessage.encode[SOUND_PATCH]) return
+  const original = StickerMessage.encode.bind(StickerMessage)
+  const patched = function (message, writer) {
+    const result = original.call(this, message, writer)
+    try {
+      const audio = message?.fileSha256 ? registeredAudioFor(message.fileSha256) : undefined
+      if (audio) result.uint32((26 << 3) | 2).bytes(audio)
+    } catch (error) {
+      console.error('[sonido] No pude incrustar el audio en el sticker:', error.message)
     }
-    return encode(message, output)
+    return result
   }
+  patched[SOUND_PATCH] = true
+  StickerMessage.encode = patched
 }
 
 export async function sendSoundSticker(socket, chat, media, seconds, quoted) {
   const options = { upload: socket.waUploadToServer }
   const duration = Math.max(1, Math.min(10, Math.ceil(Number(seconds) || 10)))
-  const { stickerMessage } = await prepareWAMessageMedia({ sticker: media.webp }, options)
-  const { audioMessage } = await prepareWAMessageMedia({
+  const uploadedAudio = await prepareWAMessageMedia({
     audio: media.ogg,
     mimetype: 'audio/ogg; codecs=opus',
     ptt: false,
     seconds: duration,
   }, options)
+  const uploadedSticker = await prepareWAMessageMedia({ sticker: media.webp }, options)
+  // El AudioMessage del sticker se arma explícito: ptt y la forma de onda son
+  // los campos con los que el cliente reproduce y dibuja el sonido.
+  const audio = uploadedAudio.audioMessage
+  const audioMessageBytes = proto.Message.AudioMessage.encode(proto.Message.AudioMessage.create({
+    url: audio.url,
+    mimetype: 'audio/ogg; codecs=opus',
+    fileSha256: audio.fileSha256,
+    fileLength: audio.fileLength,
+    seconds: duration,
+    ptt: true,
+    mediaKey: audio.mediaKey,
+    fileEncSha256: audio.fileEncSha256,
+    directPath: audio.directPath,
+    mediaKeyTimestamp: audio.mediaKeyTimestamp ?? Math.floor(Date.now() / 1000),
+    ...(media.waveform ? { waveform: media.waveform } : {}),
+  })).finish()
+
+  const stickerMessage = uploadedSticker.stickerMessage
   stickerMessage.isAnimated = true
   stickerMessage.width = STICKER_SIZE
   stickerMessage.height = STICKER_SIZE
-  stickerMessage.stickerSentTs = Date.now()
-  stickerMessage.contextInfo = {
-    stanzaId: quoted.key.id,
-    participant: quoted.key.participant || quoted.key.remoteJid,
-    quotedMessage: quoted.message,
-  }
-  audioMessage.seconds = duration
+  attachStickerAudio(stickerMessage.fileSha256, audioMessageBytes)
 
-  const soundStickerBytes = encodeSoundSticker(stickerMessage, audioMessage)
-  return sendWithAck(socket, (messageId) => socket.relayMessage(
-    chat, { soundStickerBytes, audioStickerMessage: {} }, { messageId }
-  ))
+  const message = generateWAMessageFromContent(chat, { stickerMessage }, {
+    quoted, userJid: socket.user.id,
+  })
+  return sendWithAck(socket, (messageId) => socket.relayMessage(chat, message.message, { messageId }))
 }

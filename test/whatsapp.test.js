@@ -1,27 +1,30 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
 import { proto } from '@whiskeysockets/baileys'
-import { encodeSoundSticker, enableSoundStickerEncoding } from '../whatsapp.js'
+import { attachStickerAudio, enableSoundStickerEncoding } from '../whatsapp.js'
 
-test('the encoded sticker includes its audio for both the chat and the linked devices', () => {
-  const sticker = { width: 512, height: 512, isAnimated: true }
-  const audio = { mimetype: 'audio/ogg; codecs=opus', seconds: 10 }
-  const bytes = encodeSoundSticker(sticker, audio)
-  const encodedAudio = proto.Message.AudioMessage.encode(audio).finish()
-  assert.deepEqual([...bytes.subarray(0, 2)], [0xb2, 0x08])
-  assert.deepEqual(bytes.subarray(-encodedAudio.length), Buffer.from(encodedAudio))
-  // El audio viaja con premium (24) = 0 y emojis (25) = 🔊 dentro del sticker.
-  assert.ok(bytes.includes(Buffer.from('🔊')))
-  assert.ok(bytes.includes(Buffer.from([0xc0, 0x01, 0x00])))
-
+test('the sticker message carries the registered audio in its field 26', () => {
   enableSoundStickerEncoding()
-  assert.deepEqual(proto.Message.encode({ soundStickerBytes: bytes }).finish(), bytes)
-  const destinationJid = '123@s.whatsapp.net'
-  const wrapped = proto.Message.encode({
-    deviceSentMessage: { destinationJid, message: { soundStickerBytes: bytes } },
-  }).finish()
-  assert.ok(wrapped.includes(Buffer.from(destinationJid)))
-  assert.ok(wrapped.includes(bytes))
+  const fileSha256 = Uint8Array.from([1, 2, 3])
+  const sticker = { width: 512, height: 512, isAnimated: true, fileSha256 }
+  const audio = { mimetype: 'audio/ogg; codecs=opus', seconds: 10, ptt: true }
+  const encodedAudio = Buffer.from(proto.Message.AudioMessage.encode(audio).finish())
+  attachStickerAudio(fileSha256, encodedAudio)
+
+  // Un StickerMessage normal: el audio queda al final, dentro del campo 26.
+  const stickerBytes = Buffer.from(proto.Message.StickerMessage.encode(sticker).finish())
+  assert.ok(stickerBytes.length > encodedAudio.length)
+  assert.deepEqual(stickerBytes.subarray(-encodedAudio.length), encodedAudio)
+
+  // En el Message completo el sticker viaja en el campo 26 con su audio dentro.
+  const bytes = Buffer.from(proto.Message.encode({ stickerMessage: sticker }).finish())
+  assert.deepEqual([...bytes.subarray(0, 2)], [0xd2, 0x01])
+  assert.ok(bytes.subarray(-encodedAudio.length).equals(encodedAudio))
+
+  // Un sticker sin audio registrado codifica limpio, sin el campo extra.
+  const plain = { width: 512, height: 512, fileSha256: Uint8Array.from([9, 9]) }
+  const plainBytes = Buffer.from(proto.Message.StickerMessage.encode(plain).finish())
+  assert.ok(!plainBytes.subarray(-encodedAudio.length).equals(encodedAudio))
   assert.equal(proto.Message.decode(proto.Message.encode({ conversation: 'hola' }).finish()).conversation, 'hola')
 })
 
