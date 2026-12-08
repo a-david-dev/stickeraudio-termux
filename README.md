@@ -42,6 +42,8 @@ Para cambiar el sonido de un video de WhatsApp, escribe **`/reemplazar`** en su 
 
 Los stickers llevan **StickerAudio** como paquete y **david-dev** como autor en sus datos. Puedes personalizarlos al arrancar con `STICKER_PACK_NAME="Mi paquete" STICKER_AUTHOR="Mi nombre" npm start`. WhatsApp decide si muestra esos datos en la información del sticker.
 
+Para que el sonido del sticker se pueda reproducir, el WebP lleva en su EXIF (tag `0x5741` "WA", TIFF big-endian) un JSON con `sound-sha256` — el SHA-256 en base64 del Ogg/Opus sin cifrar — junto a `emojis: ["🔊"]`; y dentro del protobuf el `StickerMessage` viaja con `premium = 0`, `emojis = 🔊` y el `AudioMessage` completo en el campo 26, envuelto en `audioStickerMessage` (campo 134 → `FutureProofMessage`). Sin el `sound-sha256` en el EXIF, WhatsApp muestra el sticker pero responde "no se puede reproducir el sonido del sticker" al tocarlo.
+
 Funciona mientras Termux está abierto y tiene internet. Guarda la carpeta `session/` en privado. Si WhatsApp cierra la sesión, puedes mover esa carpeta y volver a vincular el bot.
 
 Si WhatsApp rechaza el código por número, prueba **`npm start -- --qr`**. Muestra el QR de Termux en otra pantalla y escanéalo con **WhatsApp → Dispositivos vinculados → Vincular un dispositivo**. Al arrancar, el bot guarda como respaldo los intentos antiguos que quedaron sin confirmar y conserva las sesiones vinculadas.

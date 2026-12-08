@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict'
 import { execFile } from 'node:child_process'
+import { createHash } from 'node:crypto'
 import { createReadStream } from 'node:fs'
 import { mkdtemp, rm, stat, writeFile } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
@@ -62,13 +63,17 @@ test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (
         durationMs += webp.readUIntLE(offset + 20, 3)
       }
       if (chunk === 'EXIF') {
-        credit = JSON.parse(webp.toString('utf8', offset + 30, offset + 8 + length))
+        const data = webp.subarray(offset + 8, offset + 8 + length)
+        credit = JSON.parse(data.subarray(data.indexOf(0x7b)).toString('utf8'))
       }
       offset += 8 + length + (length % 2)
     }
     assert.deepEqual(canvas, [512, 512])
     assert.equal(credit?.['sticker-pack-name'], 'StickerAudio')
     assert.equal(credit?.['sticker-pack-publisher'], 'david-dev')
+    // El EXIF "WA" debe vincular el audio del sticker con sound-sha256.
+    assert.deepEqual(credit?.emojis, ['🔊'])
+    assert.equal(credit?.['sound-sha256'], createHash('sha256').update(ogg).digest('base64'))
     assert.ok(durationMs >= 9900 && durationMs <= 10100, `WebP duration: ${durationMs} ms`)
     assert.equal(ogg.toString('ascii', 0, 4), 'OggS')
     assert.ok(ogg.includes(Buffer.from('OpusHead')))

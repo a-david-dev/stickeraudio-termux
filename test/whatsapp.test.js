@@ -10,6 +10,9 @@ test('the encoded sticker includes its audio for both the chat and the linked de
   const encodedAudio = proto.Message.AudioMessage.encode(audio).finish()
   assert.deepEqual([...bytes.subarray(0, 2)], [0xb2, 0x08])
   assert.deepEqual(bytes.subarray(-encodedAudio.length), Buffer.from(encodedAudio))
+  // El audio viaja con premium (24) = 0 y emojis (25) = 🔊 dentro del sticker.
+  assert.ok(bytes.includes(Buffer.from('🔊')))
+  assert.ok(bytes.includes(Buffer.from([0xc0, 0x01, 0x00])))
 
   enableSoundStickerEncoding()
   assert.deepEqual(proto.Message.encode({ soundStickerBytes: bytes }).finish(), bytes)

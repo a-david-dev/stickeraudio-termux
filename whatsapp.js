@@ -90,7 +90,11 @@ function field(number, bytes) {
 export function encodeSoundSticker(sticker, audio) {
   const animation = proto.Message.StickerMessage.encode(sticker).finish()
   const sound = proto.Message.AudioMessage.encode(audio).finish()
-  const withAudio = Buffer.concat([animation, field(26, sound)])
+  // Dentro del StickerMessage el audio (26) viaja junto a premium (24 = 0) y
+  // emojis (25 = 🔊): el cliente los usa para mostrar el botón de sonido.
+  const premium = Buffer.concat([varint(24 << 3), varint(0)])
+  const emojis = field(25, Buffer.from('🔊', 'utf8'))
+  const withAudio = Buffer.concat([animation, premium, emojis, field(26, sound)])
   return field(134, field(1, field(26, withAudio)))
 }
 
@@ -127,6 +131,7 @@ export async function sendSoundSticker(socket, chat, media, seconds, quoted) {
   stickerMessage.isAnimated = true
   stickerMessage.width = STICKER_SIZE
   stickerMessage.height = STICKER_SIZE
+  stickerMessage.stickerSentTs = Date.now()
   stickerMessage.contextInfo = {
     stanzaId: quoted.key.id,
     participant: quoted.key.participant || quoted.key.remoteJid,

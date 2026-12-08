@@ -16,17 +16,36 @@ const MAX_AUDIO_BYTES = 15 * 1024 * 1024
 const ffmpegOptions = { timeout: 60_000 }
 export const STICKER_SIZE = 512
 
-async function creditSticker(webp) {
+async function creditSticker(webp, ogg) {
   const name = (process.env.STICKER_PACK_NAME?.trim() || 'StickerAudio').slice(0, 128)
   const author = (process.env.STICKER_AUTHOR?.trim() || 'david-dev').slice(0, 128)
   const id = createHash('sha256').update(JSON.stringify([name, author])).digest('hex').slice(0, 16)
-  const fields = Buffer.from(JSON.stringify({
+  // El cliente de WhatsApp vincula el audio con el sticker a través del tag EXIF
+  // 0x5741 ("WA") del WebP: su JSON debe llevar sound-sha256, el SHA-256 en
+  // base64 del Ogg/Opus sin cifrar. Sin ese hash el sticker llega, pero al
+  // reproducirlo el teléfono responde que no puede reproducir el sonido.
+  const meta = {
     'sticker-pack-id': `stickeraudio-${id}`,
     'sticker-pack-name': name,
     'sticker-pack-publisher': author,
-  }), 'utf8')
-  const header = Buffer.from('49492a00080000000100415707000000000016000000', 'hex')
-  header.writeUInt32LE(fields.length, 14)
+    emojis: ['🔊'],
+  }
+  if (ogg) meta['sound-sha256'] = createHash('sha256').update(ogg).digest('base64')
+  const fields = Buffer.from(JSON.stringify(meta), 'utf8')
+  // TIFF big-endian con una entrada IFD0 (tag 0x5741, tipo UNDEFINED) y el JSON
+  // en el offset 26: el layout exacto con el que WhatsApp escribe sus stickers.
+  const header = Buffer.alloc(26)
+  header[0] = 0x4d
+  header[1] = 0x4d
+  header[2] = 0x00
+  header[3] = 0x2a
+  header.writeUInt32BE(8, 4)
+  header.writeUInt16BE(1, 8)
+  header.writeUInt16BE(0x5741, 10)
+  header.writeUInt16BE(7, 12)
+  header.writeUInt32BE(fields.length, 14)
+  header.writeUInt32BE(26, 18)
+  header.writeUInt32BE(0, 22)
   const sticker = new WebP.Image()
   await sticker.load(webp)
   sticker.exif = Buffer.concat([header, fields])
@@ -250,8 +269,9 @@ export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0)
         await encode()
       }
       if ((await stat(sticker)).size > MAX_WEBP_BYTES) continue
-      const webp = await creditSticker(await readFile(sticker))
-      if (webp.length <= MAX_WEBP_BYTES) return { webp, ogg: await readFile(audio), durationSeconds }
+      const ogg = await readFile(audio)
+      const webp = await creditSticker(await readFile(sticker), ogg)
+      if (webp.length <= MAX_WEBP_BYTES) return { webp, ogg, durationSeconds }
     }
     throw new Error('El sticker supera 500 KB. Prueba con un video más corto.')
   })
