@@ -214,9 +214,9 @@ export function withReplacedVideoAudio(source, downloadAudio, consume) {
 
 // Los perfiles van de mejor a peor y la resolución es el lado del recorte
 // cuadrado antes de re-escalar a 512 (requisito de WhatsApp). En el chat los
-// stickers se ven a ~200 px, así que la resolución extra apenas se nota pero
-// los fps sí: la escalera rellena el hueco 416→256 y, al final, baja fps
-// manteniendo la resolución en vez de colapsar los tres ejes a la vez.
+// stickers se ven a ~200 px: arriba se prioriza el fps (fluidez) y en el fondo
+// la calidad de imagen — bajar a 5 fps con q40/224px se ve mucho más limpio
+// que 6 fps con q30/192px al mismo presupuesto de bytes.
 // El denoise suave quita el grano típico de los videos de redes sociales,
 // que se comía el presupuesto de los 500 KB del WebP.
 const DENOISE_FILTER = 'hqdn3d=1.5:1.2:4:4'
@@ -267,10 +267,11 @@ export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0)
       [12, 56, 416],
       [12, 46, 320],
       [10, 42, 256],
-      [10, 34, 208],
-      [8, 32, 192],
-      [6, 30, 192],
-      [5, 26, 160],
+      [8, 38, 224],
+      [6, 36, 224],
+      [5, 40, 224],
+      [5, 34, 208],
+      [5, 30, 176],
     ]
     let colorFilter = ''
     for (const [fps, quality, resolution] of profiles) {
