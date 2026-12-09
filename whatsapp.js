@@ -77,7 +77,7 @@ export async function sendAudio(socket, chat, audio, quoted, mimetype = 'audio/m
 // FutureProofMessage) cuyo mensaje interno lleva el StickerMessage en su campo
 // 26, y dentro del sticker viajan premium (24 = 0), emojis (25 = 🔊) y el
 // AudioMessage completo (26). Sin el wrapper el cliente ni siquiera muestra el
-// botón de sonido. El audio se registra por el fileSha256 del sticker y el
+// botón de sonido. El audio se registra por el hash cifrado de la subida y el
 // parche de Message.encode lo envuelve en cada codificación — incluidas las
 // re-cifradas que WhatsApp pide cuando a algún receptor le falla el descifrado
 // (sin esto, el reenvío llega mudo).
@@ -86,10 +86,10 @@ const MAX_AUDIO_ATTACHMENTS = 200
 const audioAttachments = new Map()
 const SOUND_PATCH = Symbol.for('stickeraudio.sticker-encode')
 
-const attachmentKey = (fileSha256) => Buffer.from(fileSha256).toString('base64')
+const attachmentKey = (fileEncSha256) => Buffer.from(fileEncSha256).toString('base64')
 
-export function attachStickerAudio(fileSha256, audioBytes) {
-  const key = attachmentKey(fileSha256)
+export function attachStickerAudio(fileEncSha256, audioBytes) {
+  const key = attachmentKey(fileEncSha256)
   audioAttachments.delete(key)
   audioAttachments.set(key, { bytes: Buffer.from(audioBytes), at: Date.now() })
   while (audioAttachments.size > MAX_AUDIO_ATTACHMENTS) {
@@ -97,8 +97,8 @@ export function attachStickerAudio(fileSha256, audioBytes) {
   }
 }
 
-function registeredAudioFor(fileSha256) {
-  const key = attachmentKey(fileSha256)
+function registeredAudioFor(fileEncSha256) {
+  const key = attachmentKey(fileEncSha256)
   const entry = audioAttachments.get(key)
   if (!entry) return undefined
   if (Date.now() - entry.at > AUDIO_ATTACHMENT_TTL_MS) {
@@ -115,8 +115,8 @@ export function enableSoundStickerEncoding() {
   if (Message.encode[SOUND_PATCH]) return
   const original = Message.encode.bind(Message)
   const patched = function (message, writer) {
-    const audioBytes = message?.stickerMessage?.fileSha256
-      ? registeredAudioFor(message.stickerMessage.fileSha256) : undefined
+    const fileEncSha256 = message?.stickerMessage?.fileEncSha256
+    const audioBytes = fileEncSha256 ? registeredAudioFor(fileEncSha256) : undefined
     if (message && typeof message === 'object' && audioBytes) {
       const { stickerMessage, ...rest } = message
       const result = original.call(this, rest, writer)
@@ -152,19 +152,11 @@ export async function sendSoundSticker(socket, chat, media, seconds, quoted) {
     seconds: duration,
   }, options)
   const uploadedSticker = await prepareWAMessageMedia({ sticker: media.webp }, options)
-  // El AudioMessage del sticker se arma explícito: ptt y la forma de onda son
-  // los campos con los que el cliente reproduce y dibuja el sonido.
   const audio = uploadedAudio.audioMessage
   const audioMessageBytes = proto.Message.AudioMessage.encode(proto.Message.AudioMessage.create({
-    url: audio.url,
-    mimetype: 'audio/ogg; codecs=opus',
-    fileSha256: audio.fileSha256,
-    fileLength: audio.fileLength,
+    ...audio,
     seconds: duration,
-    ptt: true,
-    mediaKey: audio.mediaKey,
-    fileEncSha256: audio.fileEncSha256,
-    directPath: audio.directPath,
+    ptt: false,
     mediaKeyTimestamp: audio.mediaKeyTimestamp ?? Math.floor(Date.now() / 1000),
     ...(media.waveform ? { waveform: media.waveform } : {}),
   })).finish()
@@ -173,7 +165,7 @@ export async function sendSoundSticker(socket, chat, media, seconds, quoted) {
   stickerMessage.isAnimated = true
   stickerMessage.width = STICKER_SIZE
   stickerMessage.height = STICKER_SIZE
-  attachStickerAudio(stickerMessage.fileSha256, audioMessageBytes)
+  attachStickerAudio(stickerMessage.fileEncSha256, audioMessageBytes)
 
   const message = generateWAMessageFromContent(chat, { stickerMessage }, {
     quoted, userJid: socket.user.id,

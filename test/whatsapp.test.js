@@ -6,15 +6,21 @@ import { attachStickerAudio, enableSoundStickerEncoding } from '../whatsapp.js'
 test('the message wraps the sticker and its audio in audioStickerMessage', () => {
   enableSoundStickerEncoding()
   const fileSha256 = Uint8Array.from([1, 2, 3])
-  const sticker = { width: 512, height: 512, isAnimated: true, fileSha256 }
-  const audio = { mimetype: 'audio/ogg; codecs=opus', seconds: 10, ptt: true }
+  const fileEncSha256 = Uint8Array.from([4, 5, 6])
+  const sticker = { width: 512, height: 512, isAnimated: true, fileSha256, fileEncSha256 }
+  const audio = { mimetype: 'audio/ogg; codecs=opus', seconds: 10, ptt: false }
   const encodedAudio = Buffer.from(proto.Message.AudioMessage.encode(audio).finish())
-  attachStickerAudio(fileSha256, encodedAudio)
+  attachStickerAudio(fileEncSha256, encodedAudio)
+  const nextUpload = { ...sticker, fileEncSha256: Uint8Array.from([7, 8, 9]) }
+  const otherAudio = Buffer.from(proto.Message.AudioMessage.encode({ ...audio, seconds: 5 }).finish())
+  attachStickerAudio(nextUpload.fileEncSha256, otherAudio)
 
   // audioStickerMessage (134) encabeza el mensaje y el audio cierra el sticker.
   const bytes = Buffer.from(proto.Message.encode({ stickerMessage: sticker }).finish())
   assert.deepEqual([...bytes.subarray(0, 2)], [0xb2, 0x08])
   assert.ok(bytes.subarray(-encodedAudio.length).equals(encodedAudio))
+  const next = Buffer.from(proto.Message.encode({ stickerMessage: nextUpload }).finish())
+  assert.ok(next.subarray(-otherAudio.length).equals(otherAudio))
   // Dentro del sticker viajan premium (24 = 0) y emojis (25 = 🔊) antes del audio.
   assert.ok(bytes.includes(Buffer.from([0xc0, 0x01, 0x00])))
   assert.ok(bytes.includes(Buffer.from('🔊')))
