@@ -73,11 +73,14 @@ export async function sendAudio(socket, chat, audio, quoted, mimetype = 'audio/m
   })
 }
 
-// Stickers con sonido: WhatsApp los envía como un StickerMessage normal cuyo
-// campo 26 (que Baileys no conoce) lleva un AudioMessage completo. El audio se
-// registra por el fileSha256 del sticker y el parche de StickerMessage.encode lo
-// agrega en cada codificación — incluidas las re-cifradas que WhatsApp pide
-// cuando a algún receptor le falla el descifrado (sin esto, el reenvío llega mudo).
+// Stickers con sonido: viajan como audioStickerMessage (campo 134, un
+// FutureProofMessage) cuyo mensaje interno lleva el StickerMessage en su campo
+// 26, y dentro del sticker viajan premium (24 = 0), emojis (25 = 🔊) y el
+// AudioMessage completo (26). Sin el wrapper el cliente ni siquiera muestra el
+// botón de sonido. El audio se registra por el fileSha256 del sticker y el
+// parche de Message.encode lo envuelve en cada codificación — incluidas las
+// re-cifradas que WhatsApp pide cuando a algún receptor le falla el descifrado
+// (sin esto, el reenvío llega mudo).
 const AUDIO_ATTACHMENT_TTL_MS = 60 * 60 * 1000
 const MAX_AUDIO_ATTACHMENTS = 200
 const audioAttachments = new Map()
@@ -105,24 +108,38 @@ function registeredAudioFor(fileSha256) {
   return entry.bytes
 }
 
-// Parchea StickerMessage.encode para que el audio registrado acompañe al sticker
-// cada vez que Baileys lo codifique. Seguro llamarlo más de una vez.
+// Parchea Message.encode para que el sticker con audio registrado viaje como
+// audioStickerMessage. Seguro llamarlo más de una vez.
 export function enableSoundStickerEncoding() {
-  const StickerMessage = proto.Message.StickerMessage
-  if (StickerMessage.encode[SOUND_PATCH]) return
-  const original = StickerMessage.encode.bind(StickerMessage)
+  const Message = proto.Message
+  if (Message.encode[SOUND_PATCH]) return
+  const original = Message.encode.bind(Message)
   const patched = function (message, writer) {
-    const result = original.call(this, message, writer)
-    try {
-      const audio = message?.fileSha256 ? registeredAudioFor(message.fileSha256) : undefined
-      if (audio) result.uint32((26 << 3) | 2).bytes(audio)
-    } catch (error) {
-      console.error('[sonido] No pude incrustar el audio en el sticker:', error.message)
+    const audioBytes = message?.stickerMessage?.fileSha256
+      ? registeredAudioFor(message.stickerMessage.fileSha256) : undefined
+    if (message && typeof message === 'object' && audioBytes) {
+      const { stickerMessage, ...rest } = message
+      const result = original.call(this, rest, writer)
+      try {
+        result.uint32((134 << 3) | 2).fork()   // audioStickerMessage
+        result.uint32((1 << 3) | 2).fork()     // FutureProofMessage.message
+        result.uint32((26 << 3) | 2).fork()    // stickerMessage
+        proto.Message.StickerMessage.encode(stickerMessage, result)
+        result.uint32((24 << 3) | 0).uint32(0)          // premium = 0
+        result.uint32((25 << 3) | 2).string('🔊')       // emojis
+        result.uint32((26 << 3) | 2).bytes(audioBytes)  // audioMessage
+        result.ldelim()
+        result.ldelim()
+        result.ldelim()
+      } catch (error) {
+        console.error('[sonido] No pude envolver el sticker con audio:', error.message)
+      }
+      return result
     }
-    return result
+    return original.call(this, message, writer)
   }
   patched[SOUND_PATCH] = true
-  StickerMessage.encode = patched
+  Message.encode = patched
 }
 
 export async function sendSoundSticker(socket, chat, media, seconds, quoted) {
