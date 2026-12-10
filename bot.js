@@ -1,6 +1,6 @@
 import { setTimeout as sleep } from 'node:timers/promises'
 import { downloadContentFromMessage, jidNormalizedUser } from '@whiskeysockets/baileys'
-import { downloadSunoAudio as openSunoAudio, parseSunoLink } from './suno.js'
+import { downloadSunoAudio as openSunoAudio, isSunoLink } from './suno.js'
 import { downloadLinkAudio as openLinkAudio, withMusicAudio as openMusicAudio, withVideoLink as openVideoLink } from './video-link.js'
 import { convertVideo, extractVideoAudio, getCommand, MAX_SECONDS, withReplacedVideoAudio } from './sticker.js'
 import { downloadWhatsAppVideo, sendAudio as sendWhatsAppAudio, sendSoundSticker, sendWithAck } from './whatsapp.js'
@@ -164,7 +164,7 @@ export function createMessageHandler({
         return
       }
       if (audioOnly) {
-        const suno = Boolean(request.link && parseSunoLink(request.link))
+        const suno = Boolean(request.link && isSunoLink(request.link))
         const mp3 = request.mp3 === true
         console.log(`[audio] Descargando ${suno ? 'la canción de Suno' : 'el video y extrayendo el audio'}${mp3 ? ' en MP3' : ''}.`)
         const range = request.maxSeconds === undefined ? undefined : {

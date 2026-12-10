@@ -1,7 +1,7 @@
 import assert from 'node:assert/strict'
 import { readFile } from 'node:fs/promises'
 import { test } from 'node:test'
-import { decryptSunoMedia, downloadSunoAudio, parseSunoLink } from '../suno.js'
+import { decryptSunoMedia, downloadSunoAudio, isSunoLink, parseSunoLink } from '../suno.js'
 import { getCommand } from '../sticker.js'
 
 const songId = 'd00d4c1f-3f19-4ffe-a0c5-5911cbb911ee'
@@ -44,11 +44,28 @@ test('parseSunoLink accepts song links with share codes and rejects everything e
   ]) assert.equal(parseSunoLink(url), undefined, url)
 })
 
+test('isSunoLink accepts canonical and short links and rejects everything else', () => {
+  assert.equal(isSunoLink(`${song}?sh=abc123`), true)
+  assert.equal(isSunoLink('https://suno.com/s/Vsw7nlByN8sFWlEi'), true)
+  assert.equal(isSunoLink('https://www.suno.com/s/abc_DEF-123/'), true)
+  for (const url of [
+    'http://suno.com/song/x', 'https://vimeo.com/s/abc', 'https://suno.com/playlist/abc',
+    'https://suno.com.evil.test/s/abc', `https://user@suno.com/s/abc`, 'https://suno.com/s/',
+  ]) assert.equal(isSunoLink(url), false, url)
+})
+
 test('a Suno song link alone in a message triggers /audio', () => {
   const shared = `${song}?sh=abc123`
   assert.deepEqual(getCommand({ conversation: shared }), { command: 'audio', link: shared })
   assert.equal(getCommand({ conversation: `mira ${song}` }), undefined)
   assert.equal(getCommand({ conversation: `https://suno.com.evil.test/song/${songId}` }), undefined)
+})
+
+test('a short Suno link alone in a message also triggers /audio', () => {
+  const short = 'https://suno.com/s/Vsw7nlByN8sFWlEi'
+  assert.deepEqual(getCommand({ conversation: short }), { command: 'audio', link: short })
+  assert.equal(getCommand({ conversation: `mira https://suno.com/s/Vsw7nlByN8sFWlEi` }), undefined)
+  assert.equal(getCommand({ conversation: 'https://suno.com/s/' }), undefined)
 })
 
 test('decryptSunoMedia unwraps the license and decrypts the song only with its id', async () => {
@@ -110,6 +127,35 @@ test('downloadSunoAudio forwards the mp3 option to the extractor', async () => {
     },
   })
   assert.deepEqual(passed, [[undefined, { mp3: true }]])
+})
+
+test('downloadSunoAudio follows the short link redirect to the canonical song', async () => {
+  const media = fakeMp4()
+  const { license, encrypted } = await buildLicense(songId, media)
+  const short = 'https://suno.com/s/Vsw7nlByN8sFWlEi'
+  const mediaUrl = `https://cdn.test/1/clip/${songId}.m4a`
+  const html = `\\"media_urls\\":[{\\"url\\":\\"${mediaUrl}\\"`
+  const redirects = []
+  const request = async (url, options = {}) => {
+    if (url === short) {
+      assert.equal(options.redirect, 'manual')
+      redirects.push(url)
+      return Response.redirect(song, 307)
+    }
+    if (url === song) return new Response(html)
+    if (url === 'https://suno.com/a/api/mango/rights') return new Response(JSON.stringify(license))
+    assert.equal(url, mediaUrl)
+    return new Response(encrypted)
+  }
+  const audio = await downloadSunoAudio(short, undefined, {
+    request,
+    extractAudio: async (input) => {
+      assert.match(input, /suno\.m4a$/)
+      return Buffer.from('ogg')
+    },
+  })
+  assert.equal(audio.toString(), 'ogg')
+  assert.deepEqual(redirects, [short])
 })
 
 test('downloadSunoAudio rejects oversized songs before reading them', async () => {

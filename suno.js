@@ -12,12 +12,14 @@ import { secureUrl } from './video-link.js'
 
 const sunoHosts = new Set(['suno.com', 'www.suno.com'])
 const songPath = /^\/song\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i
+// Enlaces cortos compartidos desde la app: suno.com/s/<código>.
+const shortPath = /^\/s\/([A-Za-z0-9_-]+)$/
 const SONG_PAGE = 'https://suno.com/song/'
 const RIGHTS_URL = 'https://suno.com/a/api/mango/rights'
 const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const MAX_MEDIA_BYTES = 32 * 1024 * 1024
 
-export const SUNO_LINK_HELP = 'Escribe /audio seguido del enlace público de una canción de Suno (suno.com/song/...) o envía ese enlace directo.'
+export const SUNO_LINK_HELP = 'Escribe /audio seguido del enlace público de una canción de Suno (suno.com/song/... o el corto suno.com/s/...) o envía ese enlace directo.'
 const SUNO_DOWNLOAD_ERROR = 'No pude descargar esa canción de Suno. Comprueba que el enlace abra la canción sin iniciar sesión.'
 const SUNO_DECRYPT_ERROR = 'No pude descifrar el audio de Suno. Puede que hayan cambiado su protección; avisa para actualizar el bot.'
 const SUNO_SIZE_ERROR = 'La canción de Suno supera el tamaño máximo de descarga.'
@@ -32,6 +34,33 @@ export function parseSunoLink(link) {
   const url = secureUrl(link)
   if (!url || !sunoHosts.has(url.hostname)) return
   return url.pathname.replace(/\/$/, '').match(songPath)?.[1]?.toLowerCase()
+}
+
+/** Cualquier forma de enlace de canción de Suno: la canónica o la corta. */
+export function isSunoLink(link) {
+  const url = secureUrl(link)
+  if (!url || !sunoHosts.has(url.hostname)) return false
+  const path = url.pathname.replace(/\/$/, '')
+  return songPath.test(path) || shortPath.test(path)
+}
+
+/** El enlace corto redirige (307) al /song/<id> canónico; lo seguimos a mano. */
+async function resolveSunoSongUrl(link, request) {
+  let current = secureUrl(link)
+  if (!current) return link
+  for (let hops = 0; shortPath.test(current.pathname.replace(/\/$/, '')) && hops < 3; hops++) {
+    const response = await request(current.toString(), {
+      redirect: 'manual',
+      headers: { 'User-Agent': USER_AGENT },
+      signal: AbortSignal.timeout(20_000),
+    })
+    await response.body?.cancel()
+    const location = response.headers.get('location')
+    if (!location) throw new Error(SUNO_DOWNLOAD_ERROR)
+    current = new URL(location, current)
+    if (!sunoHosts.has(current.hostname)) throw new Error(SUNO_DOWNLOAD_ERROR)
+  }
+  return current.toString()
 }
 
 /** URL del audio cifrado desde el HTML de la página de la canción. */
@@ -125,7 +154,8 @@ export async function decryptSunoMedia(encrypted, license, songId) {
 
 /** Descarga una canción pública de Suno; Ogg/Opus por defecto o MP3 con { mp3: true }. */
 export async function downloadSunoAudio(link, range, { request = fetch, extractAudio = extractAudioFile, mp3 = false } = {}) {
-  const songId = parseSunoLink(link)
+  const resolved = await resolveSunoSongUrl(link, request)
+  const songId = parseSunoLink(resolved)
   if (!songId) throw new Error(SUNO_LINK_HELP)
   console.log(`[suno] Leyendo la canción ${songId}.`)
   const mediaUrl = extractMediaUrl(await requestSunoPage(songId, request))
