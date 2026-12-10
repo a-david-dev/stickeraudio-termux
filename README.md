@@ -54,4 +54,10 @@ Termux muestra si el servidor de WhatsApp aceptó o rechazó las respuestas a `/
 
 Ejecuta `npm test` para comprobar el comando y la conversión local. La prueba de conversión usa FFmpeg.
 
+## Seguridad
+
+El bot procesa archivos que llegan por chat, así que todo lo que viene de un mensaje se trata como datos, nunca como código: los procesos externos (FFmpeg, yt-dlp) se lanzan con `execFile` y arrays de argumentos — sin shell —, los enlaces solo se aceptan por **https** en los hosts aprobados (Facebook, Instagram, TikTok, YouTube y Suno) con rutas estrictas, yt-dlp corre con `--ignore-config --no-plugin-dirs` y la URL detrás de `--`, y todo archivo se escribe en un directorio temporal propio con topes de tamaño y tiempo. Los stickers que llegan no se analizan: el bot solo genera los suyos. `test/security.test.js` fija estas garantías con casos adversariales (inyección de opciones, metacaracteres de shell, hosts parecidos, redirecciones trampa) y un guardián que falla si alguien reintroduce `eval`, shell o procesos síncronos en el código.
+
+Para operarlo con seguridad: no compartas nunca el **código de vinculación** ni el QR del arranque (quien los tiene controla la cuenta), mantén la carpeta `session/` fuera de toda copia o respaldo (`process.umask(0o077)` ya la crea legible solo por ti), actualiza FFmpeg y yt-dlp con `pkg upgrade` de vez en cuando, y revisa los cambios antes de hacer `git pull` si alguien más escribe en el repo.
+
 El formato del sticker con audio y la integración con el codificador de Baileys se adaptaron de [NaufraBot Base](https://github.com/NaufraZapp/Naufrabot-base). Baileys es un cliente no oficial de WhatsApp.
