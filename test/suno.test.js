@@ -54,18 +54,14 @@ test('isSunoLink accepts canonical and short links and rejects everything else',
   ]) assert.equal(isSunoLink(url), false, url)
 })
 
-test('a Suno song link alone in a message triggers /audio', () => {
-  const shared = `${song}?sh=abc123`
-  assert.deepEqual(getCommand({ conversation: shared }), { command: 'audio', link: shared })
+test('a Suno link alone no longer triggers anything; /audio is required', () => {
+  // El enlace suelto — largo o corto — se ignora: hay que pedirlo con /audio.
+  assert.equal(getCommand({ conversation: `${song}?sh=abc123` }), undefined)
+  assert.equal(getCommand({ conversation: 'https://suno.com/s/Vsw7nlByN8sFWlEi' }), undefined)
   assert.equal(getCommand({ conversation: `mira ${song}` }), undefined)
-  assert.equal(getCommand({ conversation: `https://suno.com.evil.test/song/${songId}` }), undefined)
-})
-
-test('a short Suno link alone in a message also triggers /audio', () => {
-  const short = 'https://suno.com/s/Vsw7nlByN8sFWlEi'
-  assert.deepEqual(getCommand({ conversation: short }), { command: 'audio', link: short })
-  assert.equal(getCommand({ conversation: `mira https://suno.com/s/Vsw7nlByN8sFWlEi` }), undefined)
-  assert.equal(getCommand({ conversation: 'https://suno.com/s/' }), undefined)
+  assert.deepEqual(getCommand({ conversation: `/audio ${song}` }), { command: 'audio', link: song })
+  assert.deepEqual(getCommand({ conversation: '/audio https://suno.com/s/Vsw7nlByN8sFWlEi' }),
+    { command: 'audio', link: 'https://suno.com/s/Vsw7nlByN8sFWlEi' })
 })
 
 test('decryptSunoMedia unwraps the license and decrypts the song only with its id', async () => {

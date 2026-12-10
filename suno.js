@@ -19,7 +19,7 @@ const RIGHTS_URL = 'https://suno.com/a/api/mango/rights'
 const USER_AGENT = 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36'
 const MAX_MEDIA_BYTES = 32 * 1024 * 1024
 
-export const SUNO_LINK_HELP = 'Escribe /audio seguido del enlace público de una canción de Suno (suno.com/song/... o el corto suno.com/s/...) o envía ese enlace directo.'
+export const SUNO_LINK_HELP = 'Escribe /audio seguido del enlace público de una canción de Suno (suno.com/song/... o el corto suno.com/s/...).'
 const SUNO_DOWNLOAD_ERROR = 'No pude descargar esa canción de Suno. Comprueba que el enlace abra la canción sin iniciar sesión.'
 const SUNO_DECRYPT_ERROR = 'No pude descifrar el audio de Suno. Puede que hayan cambiado su protección; avisa para actualizar el bot.'
 const SUNO_SIZE_ERROR = 'La canción de Suno supera el tamaño máximo de descarga.'

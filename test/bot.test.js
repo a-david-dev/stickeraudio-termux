@@ -311,7 +311,7 @@ test('/audio extracts attached videos, quoted videos and public video links', as
   assert.ok(actions.slice(16).some((action) => /inicio.*fin/.test(action)))
 })
 
-test('/audio downloads Suno songs from the command, a bare link and a range', async () => {
+test('/audio downloads Suno songs from the command and a range, but a bare link does nothing', async () => {
   const actions = []
   const sound = Buffer.from('opus')
   const song = 'https://suno.com/song/d00d4c1f-3f19-4ffe-a0c5-5911cbb911ee'
@@ -320,7 +320,7 @@ test('/audio downloads Suno songs from the command, a bare link and a range', as
   }
   const handle = createMessageHandler({
     downloadSuno: async (url, range) => {
-      assert.equal(url.split('?')[0], song)
+      assert.ok([song, 'https://suno.com/s/Vsw7nlByN8sFWlEi'].includes(url.split('?')[0]), url)
       actions.push(`suno ${range ? `${range.startSeconds}-${range.startSeconds + range.maxSeconds}` : 'completo'}`)
       return sound
     },
@@ -335,8 +335,10 @@ test('/audio downloads Suno songs from the command, a bare link and a range', as
   await handle(socket, { type: 'notify', messages: [
     message('suno-command', { conversation: `/audio ${song}` }),
     message('suno-bare', { conversation: `${song}?sh=abc123` }),
+    message('suno-short', { conversation: `/audio https://suno.com/s/Vsw7nlByN8sFWlEi` }),
     message('suno-range', { conversation: `/audio 1:20-2:05 ${song}` }),
   ] })
+  // El enlace suelto (largo o corto) ya no dispara nada: solo /audio.
   assert.deepEqual(actions.filter((action) => action.startsWith('suno')), ['suno completo', 'suno completo', 'suno 80-125'])
   assert.equal(actions.filter((action) => action === 'audio').length, 3)
   assert.equal(actions.filter((action) => action === '✅').length, 3)
