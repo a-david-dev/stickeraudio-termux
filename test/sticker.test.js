@@ -151,6 +151,32 @@ test('grainy social videos keep a higher profile after denoising', async (t) => 
   }
 })
 
+test('a difficult ten-second clip still fits under the sticker size limit', async (t) => {
+  try { await exec('ffmpeg', ['-version']) } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('FFmpeg is not installed')
+    throw error
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'stickeraudio-size-'))
+  try {
+    const input = join(dir, 'video.mp4')
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=176x176:rate=15',
+      '-f', 'lavfi', '-i', 'sine=frequency=660:sample_rate=48000', '-t', '10',
+      '-vf', 'noise=alls=85:allf=t+u', '-c:v', 'mpeg4', '-q:v', '2', '-c:a', 'aac', input])
+    const { webp, durationSeconds } = await convertVideo(createReadStream(input))
+    assert.ok(webp.length <= 500 * 1024, `WebP size: ${webp.length} bytes`)
+    let animationMs = 0
+    for (let offset = 12; offset + 8 <= webp.length;) {
+      const length = webp.readUInt32LE(offset + 4)
+      if (webp.toString('ascii', offset, offset + 4) === 'ANMF') animationMs += webp.readUIntLE(offset + 20, 3)
+      offset += 8 + length + (length % 2)
+    }
+    assert.ok(Math.abs(animationMs - 10_000) <= 40, `WebP duration: ${animationMs} ms`)
+    assert.ok(Math.abs(durationSeconds - 10) < 0.03)
+  } finally {
+    await rm(dir, { recursive: true, force: true })
+  }
+})
+
 test('portrait and landscape videos fill the sticker canvas without black corners', async (t) => {
   try { await exec('ffmpeg', ['-version']) } catch (error) {
     if (error.code === 'ENOENT') return t.skip('FFmpeg is not installed')

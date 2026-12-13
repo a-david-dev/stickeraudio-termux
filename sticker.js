@@ -263,6 +263,10 @@ export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0)
       [5, 40, 224],
       [5, 34, 208],
       [5, 30, 176],
+      [5, 26, 160],
+      [4, 22, 128],
+      [4, 18, 96],
+      [3, 16, 80],
     ]
     let colorFilter = ''
     for (const [fps, quality, resolution] of profiles) {
