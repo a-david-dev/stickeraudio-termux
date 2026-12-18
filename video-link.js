@@ -3,6 +3,7 @@ import { createReadStream } from 'node:fs'
 import { mkdtemp, readFile, rm, stat } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { basename, dirname, join } from 'node:path'
+import { setTimeout as sleep } from 'node:timers/promises'
 import { promisify } from 'node:util'
 import { extractAudioFile } from './sticker.js'
 
@@ -21,6 +22,9 @@ const MUSIC_HELP = 'Escribe /musica y un enlace público de YouTube, Facebook, I
 const AUDIO_LINK_HELP = 'Escribe /audio seguido de un enlace público a un video de Facebook, Instagram o TikTok.'
 const AUDIO_DOWNLOAD_ERROR = 'No pude descargar el audio desde ese enlace. Prueba con un video público que tenga sonido.'
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024
+
+const FACEBOOK_UA = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)'
+const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
 
 export function secureUrl(link) {
   if (!link || /\s/.test(link)) return
@@ -87,7 +91,11 @@ export async function resolveVideoLink(link, request = fetch) {
     ? tiktokHosts : facebookRedirectHosts
 
   for (let redirects = 0; parsed.short && redirects < 4; redirects++) {
-    const response = await request(parsed.short, { redirect: 'manual', signal: AbortSignal.timeout(10_000) })
+    // Facebook sirve el destino a su UA de crawler y sin él manda a /login.
+    const userAgent = tiktokHosts.has(new URL(parsed.short).hostname) ? MOBILE_UA : FACEBOOK_UA
+    const response = await request(parsed.short, {
+      redirect: 'manual', signal: AbortSignal.timeout(10_000), headers: { 'User-Agent': userAgent },
+    })
     await response.body?.cancel()
     const location = response.headers.get('location')
     if (response.status < 300 || response.status >= 400 || !location) break
@@ -100,20 +108,53 @@ export async function resolveVideoLink(link, request = fetch) {
   return parsed.url
 }
 
-async function runDownloader(url, extractor, args, downloadError) {
-  try {
-    return await exec('yt-dlp', [
-      '--ignore-config', '--no-plugin-dirs', '--no-playlist', '--playlist-items', '1',
-      '--use-extractors', extractor, '--socket-timeout', '15', '--retries', '1',
-      ...args, '--', url,
-    ], { timeout: 90_000 })
-  } catch (error) {
-    if (error.code === 'ENOENT') throw new Error('Instala yt-dlp en Termux con pkg install python-yt-dlp.')
-    if (extractor === 'youtube' && /HTTP Error 429|Sign in to confirm/i.test(error.stderr ?? '')) {
-      throw new Error('YouTube limitó la descarga o pidió iniciar sesión. Prueba más tarde o con otro enlace público.')
-    }
-    throw new Error(downloadError)
+const IMPERSONATION_TARGETS = ['chrome', 'safari', 'edge', 'firefox']
+const RETRY_PAUSE_MS = 8_000
+let impersonationTargets
+// --version termina antes de comprobar si el navegador está disponible.
+export function availableTargets(listing) {
+  const clients = new Set()
+  for (const row of listing.split(/\r?\n/)) {
+    const match = row.trim().match(/^([a-z]+)-[0-9]/i)
+    if (match && !/unavailable/i.test(row)) clients.add(match[1].toLowerCase())
   }
+  const targets = IMPERSONATION_TARGETS.filter(client => clients.has(client))
+  return targets.length ? targets : [undefined]
+}
+
+function impersonateTargets() {
+  impersonationTargets ??= exec('yt-dlp', ['--ignore-config', '--no-plugin-dirs', '--list-impersonate-targets'],
+    { timeout: 15_000 }).then(({ stdout }) => availableTargets(stdout)).catch(() => [undefined])
+  return impersonationTargets
+}
+
+async function runDownloader(url, extractor, args, downloadError) {
+  const targets = await impersonateTargets()
+  let failure
+  for (let index = 0; index < targets.length; index++) {
+    const target = targets[index]
+    try {
+      return await exec('yt-dlp', [
+        '--ignore-config', '--no-plugin-dirs', '--no-playlist', '--playlist-items', '1',
+        '--use-extractors', extractor,
+        ...(target ? ['--impersonate', target] : []),
+        '--socket-timeout', '15', '--retries', '1',
+        ...args, '--', url,
+      ], { timeout: 90_000 })
+    } catch (error) {
+      failure = error
+      if (error.code === 'ENOENT') throw new Error('Instala yt-dlp en Termux con pkg install python-yt-dlp.')
+      // Solo los bloqueos HTTP 4xx merecen otra huella; el resto falla directo.
+      if (!/HTTP Error 4\d\d/.test(error.stderr ?? '') || index === targets.length - 1) break
+      // El antibot se calma en segundos; dejamos pasar la ráfaga antes de la otra huella.
+      await sleep(RETRY_PAUSE_MS)
+    }
+  }
+  const error = failure
+  if (extractor === 'youtube' && /HTTP Error 429|Sign in to confirm/i.test(error?.stderr ?? '')) {
+    throw new Error('YouTube limitó la descarga o pidió iniciar sesión. Prueba más tarde o con otro enlace público.')
+  }
+  throw new Error(downloadError)
 }
 
 export async function withVideoLink(link, consume, maxSeconds = 10, startSeconds = 0) {

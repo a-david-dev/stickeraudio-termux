@@ -159,7 +159,7 @@ async function writeAudio(inputArgs, audio, encoderArgs) {
     return await exec('ffmpeg', [...inputArgs, '-map', '0:a:0', '-vn', ...encoderArgs, audio], ffmpegOptions)
   } catch (error) {
     if (error.stderr?.includes('matches no streams')) throw new Error('El video debe tener una pista de audio.')
-    if (error.stderr?.includes('Output file is empty')) throw new Error('El tramo indicado no contiene audio. Revisa el inicio y el fin.')
+    if (/Output file is empty|Empty output/.test(error.stderr ?? '')) throw new Error('El tramo indicado no contiene audio. Revisa el inicio y el fin.')
     throw error
   }
 }

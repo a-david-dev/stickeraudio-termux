@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import { test } from 'node:test'
-import { parseVideoLink, parseYouTubeLink, resolveVideoLink, withMusicAudio } from '../video-link.js'
+import { availableTargets, parseVideoLink, parseYouTubeLink, resolveVideoLink, withMusicAudio } from '../video-link.js'
 
 test('direct Facebook links are normalized and non-video URLs are rejected', () => {
   assert.deepEqual(parseVideoLink('https://m.facebook.com/watch/?v=123&ref=share'), { url: 'https://www.facebook.com/watch/?v=123' })
@@ -18,6 +18,7 @@ test('short links follow only approved Facebook video redirects', async () => {
   const result = await resolveVideoLink('https://fb.watch/short/', async (url, options) => {
     links.push(url)
     assert.equal(options.redirect, 'manual')
+    assert.match(options.headers['User-Agent'], /^facebookexternalhit/)
     return new Response(null, { status: 302, headers: { location: 'https://www.facebook.com/reel/123/' } })
   })
   assert.equal(result, 'https://www.facebook.com/reel/123/')
@@ -50,9 +51,10 @@ test('TikTok direct and shared links resolve to the approved video page', async 
   assert.deepEqual(parseVideoLink('https://m.tiktok.com/@creator/video/123456789/?is_from_webapp=1'), { url: video })
   for (const shared of ['https://vm.tiktok.com/Z123/', 'https://vt.tiktok.com/Z123/', 'https://www.tiktok.com/t/Z123/']) {
     let calls = 0
-    assert.equal(await resolveVideoLink(shared, async (url) => {
+    assert.equal(await resolveVideoLink(shared, async (url, options) => {
       calls++
       assert.equal(url, shared)
+      assert.match(options.headers['User-Agent'], /iPhone/)
       return new Response(null, { status: 302, headers: { location: `${video}?tracking=1` } })
     }), video)
     assert.equal(calls, 1)
@@ -81,4 +83,19 @@ test('music accepts only a single canonical YouTube video, while stickers still 
     `https://user@www.youtube.com/watch?v=${id}`, `http://www.youtube.com/watch?v=${id}`,
   ]) assert.equal(parseYouTubeLink(url), undefined)
   await assert.rejects(withMusicAudio('https://example.test/music', () => {}), /\/musica.*YouTube/)
+})
+
+test('yt-dlp uses normal downloads when browser support is missing', () => {
+  assert.deepEqual(availableTargets('Chrome    -    curl_cffi (unavailable)\nSafari    -    curl_cffi (unavailable)'), [undefined])
+  assert.deepEqual(availableTargets(''), [undefined])
+})
+
+test('yt-dlp only tries installed clients once in preference order', () => {
+  assert.deepEqual(availableTargets([
+    'Client          OS           Source',
+    'Safari-18.0     Ios-18.0     curl_cffi',
+    'Chrome-133      Macos-15     curl_cffi',
+    'Chrome-136      Macos-15     curl_cffi',
+    'Firefox         -            curl_cffi (unavailable)',
+  ].join('\n')), ['chrome', 'safari'])
 })
