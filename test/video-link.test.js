@@ -68,6 +68,21 @@ test('TikTok direct and shared links resolve to the approved video page', async 
     new Response(null, { status: 302, headers: { location: 'https://www.instagram.com/reel/ABC/' } })), /No pude descargar/)
 })
 
+test('X/Twitter status links resolve to the canonical x.com page', () => {
+  assert.deepEqual(parseVideoLink('https://x.com/user/status/1234567890'),
+    { url: 'https://x.com/user/status/1234567890' })
+  assert.deepEqual(parseVideoLink('https://twitter.com/user/status/1234567890/?s=20'),
+    { url: 'https://x.com/user/status/1234567890' })
+  assert.deepEqual(parseVideoLink('https://mobile.twitter.com/user_name/status/1234567890'),
+    { url: 'https://x.com/user_name/status/1234567890' })
+  assert.deepEqual(parseVideoLink('https://x.com/user/status/1234567890/video/1?a=abc&s=19'),
+    { url: 'https://x.com/user/status/1234567890' })
+  for (const url of [
+    'https://x.com/user', 'https://x.com/user/status/abc',
+    'https://x.com/user/status/123/video/abc', 'https://x.com.evil.test/user/status/123',
+  ]) assert.equal(parseVideoLink(url), undefined, url)
+})
+
 test('music accepts only a single canonical YouTube video, while stickers still reject YouTube', async () => {
   const id = 'BaW_jenozKc'
   const canonical = `https://www.youtube.com/watch?v=${id}`

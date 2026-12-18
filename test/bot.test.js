@@ -57,6 +57,8 @@ test('/menu groups the commands in one message and ignores unrelated messages', 
   assert.match(actions[0], /\*Stickers con sonido\*\n\*\/stl\* · Hasta 10 segundos/)
   assert.match(actions[0], /\*Extraer audio\*\n\*\/audio\* · Audio completo/)
   assert.match(actions[0], /\/stl 7-14/)
+  assert.doesNotMatch(actions[0], /\/stl abajo|\/stl arriba|\/stl fondo/) // Encuadres ocultos: solo el dueño los conoce.
+
   assert.match(actions[0], /\/audio 1:20-2:05/)
   assert.match(actions[0], /\*Cómo usarlo\*/)
   assert.doesNotMatch(actions[0], /\/musica/)
@@ -388,6 +390,25 @@ test('/audio mp3 converts with the mp3 option and sends the file as audio/mpeg',
     ['suno mp3', 'suno 80-125 mp3', 'link mp3', 'extract mp3'])
   assert.equal(actions.filter((action) => action === 'send').length, 4)
   assert.equal(actions.filter((action) => action === '✅').length, 4)
+})
+
+test('/stl framing keywords pass the crop option to the converter', async () => {
+  const link = 'https://x.com/user/status/123'
+  const conversions = []
+  const { actions, handle, socket } = fixture(undefined, undefined,
+    async (_url, consume) => consume(null, 6), undefined,
+    async (_input, seconds, start, options) => conversions.push([seconds, start ?? 0, options]))
+  await handle(socket, { type: 'notify', messages: [
+    message('abajo', { conversation: `/stl abajo 4 ${link}` }),
+  ] })
+  await handle(socket, { type: 'notify', messages: [
+    message('arriba', { conversation: `/stl arriba ${link}` }),
+  ] })
+  await handle(socket, { type: 'notify', messages: [
+    message('fondo', { conversation: `/stl fondo ${link}` }),
+  ] })
+  assert.deepEqual(conversions, [[4, 0, { crop: 'bottom' }], [10, 0, { crop: 'top' }], [10, 0, { crop: 'blur' }]])
+  assert.deepEqual(actions, ['⏳', 'sticker', '✅', '⏳', 'sticker', '✅', '⏳', 'sticker', '✅'])
 })
 
 test('/stl selects the requested range once for both linked and attached videos', async () => {

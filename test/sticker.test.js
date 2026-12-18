@@ -37,6 +37,19 @@ test('/audio accepts an mp3 flag before or after the range without touching the 
   assert.deepEqual(getCommand(reply).mp3, true)
 })
 
+test('/stl framing keywords select the crop and combine with durations and links', () => {
+  const link = 'https://x.com/user/status/123'
+  assert.deepEqual(getCommand({ conversation: `/stl abajo ${link}` }), { command: 'stl', crop: 'bottom', link })
+  assert.deepEqual(getCommand({ conversation: `/stl arriba ${link}` }), { command: 'stl', crop: 'top', link })
+  assert.deepEqual(getCommand({ conversation: `/stl fondo 4 ${link}` }), { command: 'stl', crop: 'blur', maxSeconds: 4, link })
+  const caption = getCommand({ videoMessage: { ...video, caption: '/stl abajo' } })
+  assert.equal(caption.crop, 'bottom')
+  assert.equal(caption.video.seconds, 12)
+  const alone = getCommand({ conversation: '/stl fondo' })
+  assert.equal(alone.crop, 'blur')
+  assert.equal(alone.link, undefined)
+})
+
 test('FFmpeg creates an animated WebP and Ogg Opus from a longer video', async (t) => {
   try { await exec('ffmpeg', ['-version']) } catch (error) {
     if (error.code === 'ENOENT') return t.skip('FFmpeg is not installed')
@@ -206,6 +219,80 @@ test('portrait and landscape videos fill the sticker canvas without black corner
     }
   } finally {
     await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('the bottom crop shows the bottom half and the blur framing fills the canvas', async (t) => {
+  try { await exec('ffmpeg', ['-version']) } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('FFmpeg is not installed')
+    throw error
+  }
+  const directory = await mkdtemp(join(tmpdir(), 'stickeraudio-crop-'))
+  try {
+    const input = join(directory, 'video.mp4')
+    // Franja superior roja (25 %), resto verde: el recorte "abajo" debe mostrar verde.
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'color=red:size=90x40:rate=10',
+      '-f', 'lavfi', '-i', 'color=green:size=90x120:rate=10', '-f', 'lavfi', '-i', 'sine=frequency=660',
+      '-filter_complex', '[0:v][1:v]vstack[v]', '-map', '[v]', '-map', '2:a', '-t', '1',
+      '-c:v', 'mpeg4', '-c:a', 'aac', input])
+    const cornerPixel = async (webp) => {
+      const frame = join(directory, 'frame.webp')
+      const offset = webp.indexOf('ANMF', 12, 'ascii')
+      if (offset < 0) {
+        await writeFile(frame, webp)
+      } else {
+        const size = webp.readUInt32LE(offset + 4)
+        const payload = webp.subarray(offset + 24, offset + 8 + size)
+        const header = Buffer.from('RIFF0000WEBP')
+        header.writeUInt32LE(payload.length + 4, 4)
+        await writeFile(frame, Buffer.concat([header, payload]))
+      }
+      const { stdout } = await exec('ffmpeg', ['-v', 'error', '-i', frame,
+        '-vf', 'format=rgb24,crop=1:1:4:4', '-frames:v', '1', '-f', 'rawvideo', '-'], { encoding: 'buffer' })
+      return stdout
+    }
+    const { webp: bottom } = await convertVideo(createReadStream(input), 1, 0, { crop: 'bottom' })
+    const bottomPixel = await cornerPixel(bottom)
+    assert.ok(bottomPixel[1] > 100 && bottomPixel[0] < 80, `Esquina del recorte abajo: ${[...bottomPixel]}`)
+    const { webp: top } = await convertVideo(createReadStream(input), 1, 0, { crop: 'top' })
+    const topPixel = await cornerPixel(top)
+    assert.ok(topPixel[0] > 180 && topPixel[1] < 80, `Esquina del recorte arriba: ${[...topPixel]}`)
+    const { webp: blur } = await convertVideo(createReadStream(input), 1, 0, { crop: 'blur' })
+    const blurPixel = await cornerPixel(blur)
+    assert.ok(blurPixel[0] + blurPixel[1] + blurPixel[2] > 40, `Esquina del fondo difuminado: ${[...blurPixel]}`)
+  } finally {
+    await rm(directory, { recursive: true, force: true })
+  }
+})
+
+test('a video without an audio track becomes a silent sticker with the pack credits', async (t) => {
+  try { await exec('ffmpeg', ['-version']) } catch (error) {
+    if (error.code === 'ENOENT') return t.skip('FFmpeg is not installed')
+    throw error
+  }
+  const dir = await mkdtemp(join(tmpdir(), 'stickeraudio-silent-'))
+  try {
+    const input = join(dir, 'video.mp4')
+    await exec('ffmpeg', ['-v', 'error', '-f', 'lavfi', '-i', 'testsrc2=size=160x90:rate=15',
+      '-t', '2', '-c:v', 'mpeg4', '-an', input])
+    const media = await convertVideo(createReadStream(input))
+    assert.equal(media.ogg, undefined)
+    assert.equal(media.waveform, undefined)
+    assert.equal(media.durationSeconds, undefined)
+    assert.equal(media.webp.toString('ascii', 8, 12), 'WEBP')
+    assert.ok(media.webp.length <= 500 * 1024)
+    let credit
+    for (let offset = 12; offset + 8 <= media.webp.length;) {
+      const length = media.webp.readUInt32LE(offset + 4)
+      if (media.webp.toString('ascii', offset, offset + 4) === 'EXIF') {
+        const data = media.webp.subarray(offset + 8, offset + 8 + length)
+        credit = JSON.parse(data.subarray(data.indexOf(0x7b)).toString('utf8'))
+      }
+      offset += 8 + length + (length % 2)
+    }
+    assert.equal(credit?.['sticker-pack-name'], 'StickerAudio')
+  } finally {
+    await rm(dir, { recursive: true, force: true })
   }
 })
 

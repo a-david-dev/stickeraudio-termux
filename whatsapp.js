@@ -144,28 +144,30 @@ export function enableSoundStickerEncoding() {
 
 export async function sendSoundSticker(socket, chat, media, seconds, quoted) {
   const options = { upload: socket.waUploadToServer }
-  const duration = Math.max(1, Math.min(10, Math.ceil(Number(seconds) || 10)))
-  const uploadedAudio = await prepareWAMessageMedia({
-    audio: media.ogg,
-    mimetype: 'audio/ogg; codecs=opus',
-    ptt: false,
-    seconds: duration,
-  }, options)
   const uploadedSticker = await prepareWAMessageMedia({ sticker: media.webp }, options)
-  const audio = uploadedAudio.audioMessage
-  const audioMessageBytes = proto.Message.AudioMessage.encode(proto.Message.AudioMessage.create({
-    ...audio,
-    seconds: duration,
-    ptt: false,
-    mediaKeyTimestamp: audio.mediaKeyTimestamp ?? Math.floor(Date.now() / 1000),
-    ...(media.waveform ? { waveform: media.waveform } : {}),
-  })).finish()
-
   const stickerMessage = uploadedSticker.stickerMessage
   stickerMessage.isAnimated = true
   stickerMessage.width = STICKER_SIZE
   stickerMessage.height = STICKER_SIZE
-  attachStickerAudio(stickerMessage.fileEncSha256, audioMessageBytes)
+  // Sin pista de audio (media.ogg ausente) el sticker viaja mudo y normal.
+  if (media.ogg) {
+    const duration = Math.max(1, Math.min(10, Math.ceil(Number(seconds) || 10)))
+    const uploadedAudio = await prepareWAMessageMedia({
+      audio: media.ogg,
+      mimetype: 'audio/ogg; codecs=opus',
+      ptt: false,
+      seconds: duration,
+    }, options)
+    const audio = uploadedAudio.audioMessage
+    const audioMessageBytes = proto.Message.AudioMessage.encode(proto.Message.AudioMessage.create({
+      ...audio,
+      seconds: duration,
+      ptt: false,
+      mediaKeyTimestamp: audio.mediaKeyTimestamp ?? Math.floor(Date.now() / 1000),
+      ...(media.waveform ? { waveform: media.waveform } : {}),
+    })).finish()
+    attachStickerAudio(stickerMessage.fileEncSha256, audioMessageBytes)
+  }
 
   const message = generateWAMessageFromContent(chat, { stickerMessage }, {
     quoted, userJid: socket.user.id,

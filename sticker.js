@@ -83,6 +83,13 @@ export function getCommand(content) {
   const request = { command }
   let link = match[2]
   let wantsMp3 = false
+  // Encuadre opcional de /stl: "abajo" recorta viendo lo de abajo del video,
+  // "arriba" viendo lo de arriba y "fondo" muestra el video completo sobre su fondo difuminado.
+  const framing = command === 'stl' ? link?.match(/^(abajo|arriba|fondo)(?=\s|$)/) : undefined
+  if (framing) {
+    request.crop = { abajo: 'bottom', arriba: 'top', fondo: 'blur' }[framing[1]]
+    link = link.slice(framing[1].length).replace(/^\s+/, '') || undefined
+  }
   if (command === 'audio') [wantsMp3, link] = takeMp3Flag(link)
   if (command === 'audio' && /^[+\-\d]/.test(link ?? '')) {
     const range = link.match(/^(\d+(?::[0-5]\d)?)\s*-\s*(\d+(?::[0-5]\d)?)(?:\s+([\s\S]+))?$/)
@@ -237,7 +244,7 @@ export async function computeAudioWaveform(oggFile, bars = 64) {
   }
 }
 
-export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0) {
+export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0, { crop } = {}) {
   return withVideoFile(source, async (input, directory) => {
     const audio = join(directory, 'audio.ogg')
     const sticker = join(directory, 'sticker.webp')
@@ -246,11 +253,20 @@ export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0)
     // La higiene de timestamps (first_pts=0 + make_zero) y el retirar metadatos
     // son requisito del reproductor de WhatsApp: sin ella el audio del sticker
     // puede llegar sin poder reproducirse.
-    const { stdout } = await writeOpus([...common, '-progress', 'pipe:1'], audio,
-      ['-af', 'aresample=48000:first_pts=0', '-map_metadata', '-1', '-avoid_negative_ts', 'make_zero',
-        '-b:a', '32k', '-ac', '1', '-application', 'audio'])
-    const lastTime = [...stdout.matchAll(/^out_time_us=(\d+)\r?$/gm)].at(-1)
-    const durationSeconds = lastTime ? Number(lastTime[1]) / 1_000_000 : undefined
+    let stdout = ''
+    let durationSeconds
+    try {
+      ({ stdout } = await writeOpus([...common, '-progress', 'pipe:1'], audio,
+        ['-af', 'aresample=48000:first_pts=0', '-map_metadata', '-1', '-avoid_negative_ts', 'make_zero',
+          '-b:a', '32k', '-ac', '1', '-application', 'audio']))
+    } catch (error) {
+      if (error.message !== 'El video debe tener una pista de audio.') throw error
+      // Video sin pista de audio: el sticker se crea mudo, solo con el WebP.
+    }
+    if (stdout) {
+      const lastTime = [...stdout.matchAll(/^out_time_us=(\d+)\r?$/gm)].at(-1)
+      durationSeconds = lastTime ? Number(lastTime[1]) / 1_000_000 : undefined
+    }
 
     const profiles = [
       [15, 72, STICKER_SIZE],
@@ -273,10 +289,18 @@ export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0)
       const filter = [
         DENOISE_FILTER,
         `fps=${fps}`,
-        `scale=${resolution}:${resolution}:force_original_aspect_ratio=increase`,
-        `crop=${resolution}:${resolution}`,
-        `scale=${STICKER_SIZE}:${STICKER_SIZE}`,
-        'setsar=1',
+        crop === 'blur'
+          ? `split[a][b];[a]scale=${STICKER_SIZE}:${STICKER_SIZE}:force_original_aspect_ratio=increase,crop=${STICKER_SIZE}:${STICKER_SIZE},gblur=sigma=25[bg];[b]scale=${STICKER_SIZE}:${STICKER_SIZE}:force_original_aspect_ratio=decrease[fg];[bg][fg]overlay=(W-w)/2:(H-h)/2,setsar=1`
+          : [
+            `scale=${resolution}:${resolution}:force_original_aspect_ratio=increase`,
+            crop === 'bottom'
+              ? `crop=${resolution}:${resolution}:(in_w-${resolution})/2:in_h-${resolution}`
+              : crop === 'top'
+                ? `crop=${resolution}:${resolution}:(in_w-${resolution})/2:0`
+                : `crop=${resolution}:${resolution}`,
+            `scale=${STICKER_SIZE}:${STICKER_SIZE}`,
+            'setsar=1',
+          ].join(','),
       ].join(',')
       const encode = () => exec('ffmpeg', [...common, '-map', '0:v:0', '-an', '-vf', colorFilter + filter,
         '-c:v', 'libwebp_anim', '-quality', String(quality), '-loop', '0', sticker], ffmpegOptions)
@@ -294,10 +318,10 @@ export function convertVideo(source, maxSeconds = MAX_SECONDS, startSeconds = 0)
         await encode()
       }
       if ((await stat(sticker)).size > MAX_WEBP_BYTES) continue
-      const ogg = await readFile(audio)
       const webp = await creditSticker(await readFile(sticker))
       if (webp.length <= MAX_WEBP_BYTES) {
-        const waveform = await computeAudioWaveform(audio)
+        const ogg = stdout ? await readFile(audio) : undefined
+        const waveform = stdout ? await computeAudioWaveform(audio) : undefined
         return { webp, ogg, waveform, durationSeconds }
       }
     }

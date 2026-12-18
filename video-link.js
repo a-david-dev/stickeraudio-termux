@@ -11,18 +11,19 @@ const exec = promisify(execFile)
 const facebookHosts = new Set(['facebook.com', 'www.facebook.com', 'm.facebook.com', 'web.facebook.com'])
 const facebookRedirectHosts = new Set([...facebookHosts, 'fb.watch'])
 const tiktokHosts = new Set(['tiktok.com', 'www.tiktok.com', 'm.tiktok.com', 'vm.tiktok.com', 'vt.tiktok.com'])
+const twitterHosts = new Set(['x.com', 'www.x.com', 'twitter.com', 'www.twitter.com', 'm.twitter.com', 'mobile.twitter.com'])
 const extractors = {
   'www.facebook.com': 'facebook,facebook:reel',
   'www.instagram.com': 'instagram',
   'www.tiktok.com': 'tiktok',
+  'x.com': 'twitter',
 }
-const LINK_HELP = 'Envía un enlace público a un video de Facebook, Instagram o TikTok con /stl.'
+const LINK_HELP = 'Envía un enlace público a un video de Facebook, Instagram, TikTok o X con /stl.'
 const DOWNLOAD_ERROR = 'No pude descargar ese video público. Prueba con el enlace directo al video o al reel.'
 const MUSIC_HELP = 'Escribe /musica y un enlace público de YouTube, Facebook, Instagram o TikTok.'
-const AUDIO_LINK_HELP = 'Escribe /audio seguido de un enlace público a un video de Facebook, Instagram o TikTok.'
+const AUDIO_LINK_HELP = 'Escribe /audio seguido de un enlace público a un video de Facebook, Instagram, TikTok o X.'
 const AUDIO_DOWNLOAD_ERROR = 'No pude descargar el audio desde ese enlace. Prueba con un video público que tenga sonido.'
 const MAX_AUDIO_BYTES = 15 * 1024 * 1024
-
 const FACEBOOK_UA = 'facebookexternalhit/1.1 (+http://www.facebook.com/externalhit_uatext.php)'
 const MOBILE_UA = 'Mozilla/5.0 (iPhone; CPU iPhone OS 17_0 like Mac OS X) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/17.0 Mobile/15E148 Safari/604.1'
 
@@ -66,6 +67,12 @@ export function parseVideoLink(link) {
     if (post && post[2] !== 'audio') {
       const type = post[1] === 'reels' ? 'reel' : post[1]
       return { url: `https://www.instagram.com/${type}/${post[2]}/` }
+    }
+    return
+  }
+  if (twitterHosts.has(url.hostname)) {
+    if (/^\/[\w]+\/status\/\d+(?:\/video\/\d+)?$/.test(path)) {
+      return { url: `https://x.com${path.replace(/\/video\/\d+$/, '')}` }
     }
     return
   }
@@ -151,6 +158,12 @@ async function runDownloader(url, extractor, args, downloadError) {
     }
   }
   const error = failure
+  if (extractor === 'twitter' && /No video could be found/i.test(error?.stderr ?? '')) {
+    throw new Error('No encontré un video público en esa publicación de X.')
+  }
+  if (extractor.startsWith('facebook') && /No video found/i.test(error?.stderr ?? '')) {
+    throw new Error('No encontré un video público en ese enlace de Facebook.')
+  }
   if (extractor === 'youtube' && /HTTP Error 429|Sign in to confirm/i.test(error?.stderr ?? '')) {
     throw new Error('YouTube limitó la descarga o pidió iniciar sesión. Prueba más tarde o con otro enlace público.')
   }

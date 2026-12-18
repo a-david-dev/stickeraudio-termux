@@ -5,8 +5,8 @@ import { downloadLinkAudio as openLinkAudio, withMusicAudio as openMusicAudio, w
 import { convertVideo, extractVideoAudio, getCommand, MAX_SECONDS, withReplacedVideoAudio } from './sticker.js'
 import { downloadWhatsAppVideo, sendAudio as sendWhatsAppAudio, sendSoundSticker, sendWithAck } from './whatsapp.js'
 
-const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram o TikTok con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>. Usa /stl 4 para los primeros 4 segundos o /stl 7-14 para elegir un tramo.'
-const AUDIO_HELP = 'Responde a un video o enlace con /audio. También puedes escribir /audio en el pie del video o usar /audio <enlace> con Facebook, Instagram, TikTok o una canción de Suno. Agrega mp3 para recibirlo como archivo: /audio mp3 <enlace>.'
+const HELP = 'Responde a un video con audio o a un enlace público de Facebook, Instagram, TikTok o X con /stl. También puedes poner /stl como pie del video o escribir /stl <enlace>. Usa /stl 4 para los primeros 4 segundos o /stl 7-14 para elegir un tramo.'
+const AUDIO_HELP = 'Responde a un video o enlace con /audio. También puedes escribir /audio en el pie del video o usar /audio <enlace> con Facebook, Instagram, TikTok, X o una canción de Suno. Agrega mp3 para recibirlo como archivo: /audio mp3 <enlace>.'
 const REPLACE_HELP = 'Escribe /reemplazar en el pie de un video o como respuesta a ese video.'
 const REPLACE_WINDOW_MS = 5 * 60_000
 const MAX_VIDEO_SELECTIONS = 32
@@ -38,7 +38,7 @@ const MENU = [
   '• También puedes usar el pie del video.',
   '• Para pegar un enlace, ponlo al final.',
   '  */stl 4 <enlace>*',
-  'Facebook · Instagram · TikTok',
+  'Facebook · Instagram · TikTok · X',
   '',
   '⏳ En cola o convirtiendo',
   '✅ Aceptado · ⚠️ Sin confirmar · ❌ Error',
@@ -185,7 +185,7 @@ export function createMessageHandler({
       const startSeconds = request.startSeconds ?? 0
       console.log(`[stl] Descargando el video y convirtiendo hasta ${maxSeconds} segundos desde el segundo ${startSeconds}.`)
       async function convertAndSend(input, seconds, start = 0) {
-        const media = await convert(input, maxSeconds, start)
+        const media = await convert(input, maxSeconds, start, { crop: request.crop })
         const remaining = Number(seconds) - start
         const duration = media?.durationSeconds || (remaining > 0 ? remaining : maxSeconds)
         return sendSticker(socket, chat, media, Math.min(duration, maxSeconds), message)

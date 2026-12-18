@@ -2,6 +2,7 @@ node_modules/
 session/
 session-respaldo-*/
 .env
+cookies.txt
 *.log
 
 # IntelliJ IDEA
